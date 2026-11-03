@@ -73,6 +73,7 @@ impl Daemon {
         let config_path = self.home.join("config.json");
         let mut stamp = config_stamp(&config_path);
         let mut sources = EventSourceHost::start(&cfg.sources, &cfg.workspace)?;
+        sources.set_filters(cfg.filters.clone());
         let active = Arc::new(AtomicUsize::new(0));
         let mut handles = Vec::new();
 
@@ -90,6 +91,7 @@ impl Daemon {
                 stamp = now_stamp;
                 match Config::load(&config_path) {
                     Ok(new) => {
+                        sources.set_filters(new.filters.clone());
                         for note in sources.reload(&new.sources, &new.workspace) {
                             if opts.verbose {
                                 eprintln!("config reloaded: {note}");
@@ -110,7 +112,7 @@ impl Daemon {
             }
             let cap = cfg.max_concurrent_sessions.max(1);
 
-            sources.drain(&self.store, 32)?;
+            sources.drain(&self.store, &self.audit, 32)?;
             handles.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
 
             while active.load(Ordering::SeqCst) < cap {

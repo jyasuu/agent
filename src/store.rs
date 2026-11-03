@@ -9,6 +9,12 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, source TEXT NOT NULL, payload TEXT NOT NULL,
   status TEXT NOT NULL, created_at INTEGER NOT NULL, dedupe_key TEXT);
+CREATE TABLE IF NOT EXISTS threads(
+  id TEXT PRIMARY KEY, source TEXT NOT NULL, last_event_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS filter_stats(
+  day INTEGER NOT NULL, rule TEXT NOT NULL, action TEXT NOT NULL, count INTEGER NOT NULL,
+  PRIMARY KEY(day, rule, action));
 CREATE TABLE IF NOT EXISTS upgrades(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, session_id INTEGER NOT NULL,
   hash TEXT NOT NULL, report TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -33,6 +39,42 @@ CREATE TRIGGER IF NOT EXISTS log_no_update BEFORE UPDATE ON session_log
 CREATE TRIGGER IF NOT EXISTS log_no_delete BEFORE DELETE ON session_log
   BEGIN SELECT RAISE(ABORT, 'session_log is append-only'); END;
 ";
+
+const MAX_THREAD_CHARS: usize = 200;
+const MAX_LABEL_CHARS: usize = 100;
+
+/// What an event source says about an event besides its text, plus what the core decided about it.
+/// Everything is optional, so a source that sends none of it behaves exactly as before.
+/// When passed in, `thread` is the name as the source sent it; when read back it is the stored name,
+/// which has the source's name in front.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventMeta {
+    pub thread: Option<String>,
+    pub kind: Option<String>,
+    pub sender: Option<String>,
+    /// The filter rule that admitted the event, or "(default)".
+    pub rule: Option<String>,
+    /// What the rule said to do with it: "candidate" or "explicit_only".
+    pub disposition: Option<String>,
+}
+
+/// Trim, cap the length, and treat empty as absent.
+fn clean(v: Option<&str>, max: usize) -> Option<String> {
+    let t = v?.trim();
+    if t.is_empty() {
+        return None;
+    }
+    Some(t.chars().take(max).collect())
+}
+
+fn bump_filter(c: &Connection, rule: &str, action: &str, t: i64) -> Result<()> {
+    c.execute(
+        "INSERT INTO filter_stats(day,rule,action,count) VALUES(?1,?2,?3,1)
+         ON CONFLICT(day,rule,action) DO UPDATE SET count=count+1",
+        params![t / 86_400, rule, action],
+    )?;
+    Ok(())
+}
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -109,6 +151,20 @@ impl Store {
                  ALTER TABLE sessions ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        // Databases created before stage 7 have no thread, kind, sender or filter columns.
+        for col in ["thread", "kind", "sender", "rule", "disposition"] {
+            let has: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('events') WHERE name=?1",
+                [col],
+                |r| r.get(0),
+            )?;
+            if has == 0 {
+                conn.execute_batch(&format!("ALTER TABLE events ADD COLUMN {col} TEXT;"))?;
+            }
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS events_thread ON events(thread) WHERE thread IS NOT NULL;",
+        )?;
         conn.execute_batch(
             "CREATE UNIQUE INDEX IF NOT EXISTS events_dedupe ON events(source, dedupe_key) WHERE dedupe_key IS NOT NULL;",
         )?;
@@ -119,16 +175,32 @@ impl Store {
     /// Enqueue an event and create its session in a single transaction.
     /// Returns (event_id, session_id). The event payload becomes the first log entry.
     pub fn enqueue_event(&self, source: &str, payload: &str, owner: &str) -> Result<(i64, i64)> {
-        Ok(self.enqueue_inner(source, None, payload, owner)?.expect("no dedupe key, so always inserted"))
+        Ok(self
+            .enqueue_inner(source, None, payload, owner, &EventMeta::default())?
+            .expect("no dedupe key, so always inserted"))
     }
 
     /// Idempotent enqueue for event sources, which deliver at least once.
     /// Returns None when this (source, key) pair was already accepted.
     pub fn enqueue_event_once(&self, source: &str, key: &str, payload: &str, owner: &str) -> Result<Option<(i64, i64)>> {
-        self.enqueue_inner(source, Some(key), payload, owner)
+        self.enqueue_inner(source, Some(key), payload, owner, &EventMeta::default())
     }
 
-    fn enqueue_inner(&self, source: &str, key: Option<&str>, payload: &str, owner: &str) -> Result<Option<(i64, i64)>> {
+    /// Like `enqueue_event_once`, for an event that carries a thread, a kind, a sender and the filter
+    /// decision made for it. The thread row, the event, its session and the filter counter are written
+    /// in one transaction, so a crash can never leave one without the others.
+    pub fn enqueue_event_once_with(
+        &self,
+        source: &str,
+        key: &str,
+        payload: &str,
+        owner: &str,
+        meta: &EventMeta,
+    ) -> Result<Option<(i64, i64)>> {
+        self.enqueue_inner(source, Some(key), payload, owner, meta)
+    }
+
+    fn enqueue_inner(&self, source: &str, key: Option<&str>, payload: &str, owner: &str, meta: &EventMeta) -> Result<Option<(i64, i64)>> {
         let mut c = self.conn.lock().unwrap();
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(k) = key {
@@ -142,11 +214,28 @@ impl Store {
             }
         }
         let t = now();
+        // The source name is always put in front of the thread. A source can therefore only ever
+        // name threads of its own: "github:pr/1" sent by the chat source is stored as
+        // "chat:github:pr/1", which is a different thread from the real one.
+        let thread = clean(meta.thread.as_deref(), MAX_THREAD_CHARS).map(|t| format!("{source}:{t}"));
+        let kind = clean(meta.kind.as_deref(), MAX_LABEL_CHARS);
+        let sender = clean(meta.sender.as_deref(), MAX_LABEL_CHARS);
         tx.execute(
-            "INSERT INTO events(source,payload,status,created_at,dedupe_key) VALUES(?1,?2,'accepted',?3,?4)",
-            params![source, payload, t, key],
+            "INSERT INTO events(source,payload,status,created_at,dedupe_key,thread,kind,sender,rule,disposition)
+             VALUES(?1,?2,'accepted',?3,?4,?5,?6,?7,?8,?9)",
+            params![source, payload, t, key, thread, kind, sender, meta.rule, meta.disposition],
         )?;
         let eid = tx.last_insert_rowid();
+        if let Some(th) = &thread {
+            tx.execute(
+                "INSERT INTO threads(id,source,last_event_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?4)
+                 ON CONFLICT(id) DO UPDATE SET last_event_id=excluded.last_event_id, updated_at=excluded.updated_at",
+                params![th, source, eid, t],
+            )?;
+        }
+        if let Some(d) = &meta.disposition {
+            bump_filter(&tx, meta.rule.as_deref().unwrap_or("(default)"), d, t)?;
+        }
         tx.execute(
             "INSERT INTO sessions(event_id,owner,status,created_at,updated_at) VALUES(?1,?2,'queued',?3,?3)",
             params![eid, owner, t],
@@ -158,6 +247,45 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(Some((eid, sid)))
+    }
+
+    /// Count an event that a filter rule dropped. Nothing else about it is kept.
+    pub fn count_dropped(&self, rule: &str) -> Result<()> {
+        let c = self.conn.lock().unwrap();
+        bump_filter(&c, rule, "ignore", now())
+    }
+
+    /// Totals per (rule, action) since the beginning, for tuning rules.
+    pub fn filter_counts(&self) -> Result<Vec<(String, String, i64)>> {
+        let c = self.conn.lock().unwrap();
+        let mut stmt = c.prepare("SELECT rule, action, SUM(count) FROM filter_stats GROUP BY rule, action ORDER BY rule, action")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// What was recorded about an event. `thread` is the stored, source-prefixed name.
+    pub fn event_meta(&self, event_id: i64) -> Result<Option<EventMeta>> {
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT thread, kind, sender, rule, disposition FROM events WHERE id=?1",
+            [event_id],
+            |r| {
+                Ok(EventMeta { thread: r.get(0)?, kind: r.get(1)?, sender: r.get(2)?, rule: r.get(3)?, disposition: r.get(4)? })
+            },
+        )
+        .optional()?)
+    }
+
+    /// The most recent event on a thread (stored, source-prefixed name), if the thread exists.
+    pub fn thread_last_event(&self, thread: &str) -> Result<Option<i64>> {
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row("SELECT last_event_id FROM threads WHERE id=?1", [thread], |r| r.get(0)).optional()?)
+    }
+
+    /// How many threads exist.
+    pub fn count_threads(&self) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row("SELECT COUNT(*) FROM threads", [], |r| r.get(0))?)
     }
 
     /// Atomically take the oldest queued session for a worker.

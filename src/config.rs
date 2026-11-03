@@ -364,6 +364,49 @@ pub struct SourceConfig {
     pub args: Vec<String>,
 }
 
+/// What the owner wants done with an event that matches a filter rule.
+/// `ignore` drops it before any model sees it. `candidate` and `explicit_only` admit it and record how
+/// the Router (stage 7c) should treat it: `candidate` may be acted on if it looks worthwhile, while
+/// `explicit_only` is acted on only when it is a direct request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterAction {
+    Ignore,
+    Candidate,
+    ExplicitOnly,
+}
+
+impl FilterAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FilterAction::Ignore => "ignore",
+            FilterAction::Candidate => "candidate",
+            FilterAction::ExplicitOnly => "explicit_only",
+        }
+    }
+}
+
+/// An owner-written rule for events from event sources. Rules are tried in order and the first match
+/// wins. Every matcher that is set must match; a rule with no matcher matches everything, so it can
+/// serve as a catch-all at the end. Rules live in this file, which no agent tool can write.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilterRule {
+    pub id: String,
+    /// Only events from this source.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Only events of this kind (as the source labelled them).
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Only events from one of these senders (an allowlist).
+    #[serde(default)]
+    pub senders: Vec<String>,
+    /// Only events whose thread, as the source named it, starts with this text.
+    #[serde(default)]
+    pub thread_prefix: Option<String>,
+    pub action: FilterAction,
+}
+
 fn default_concurrency() -> usize {
     2
 }
@@ -378,6 +421,10 @@ pub struct Config {
     pub plugins: Vec<PluginConfig>,
     #[serde(default)]
     pub sources: Vec<SourceConfig>,
+    /// Owner-written rules that decide, before any model call, which source events are dropped.
+    /// With none, every event is admitted, as before.
+    #[serde(default)]
+    pub filters: Vec<FilterRule>,
     /// Owner-written hooks. See `HookConfig`.
     #[serde(default)]
     pub hooks: Vec<HookConfig>,
@@ -479,6 +526,7 @@ impl Config {
         cfg.home = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         cfg.validate_hooks().with_context(|| format!("in {}", path.display()))?;
         cfg.validate_agents().with_context(|| format!("in {}", path.display()))?;
+        cfg.validate_filters().with_context(|| format!("in {}", path.display()))?;
         cfg.seal();
         Ok(cfg)
     }
@@ -518,6 +566,29 @@ impl Config {
             }
             if t.budget.max_steps == Some(0) || t.budget.max_tokens == Some(0) || t.budget.max_wall_secs == Some(0) {
                 anyhow::bail!("agent template '{name}': a budget ceiling of 0 would make the agent unable to start");
+            }
+        }
+        Ok(())
+    }
+
+    /// A filter rule that is misspelled must stop the agent from starting: a rule you wrote to drop
+    /// noise, or to keep it from being dropped, should never be quietly skipped.
+    pub fn validate_filters(&self) -> Result<()> {
+        let mut seen = std::collections::HashSet::new();
+        for r in &self.filters {
+            if r.id.is_empty() || r.id.len() > 40 || !r.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                anyhow::bail!("filter id '{}' may use only letters, digits, '-' and '_' (40 at most)", r.id);
+            }
+            if !seen.insert(r.id.as_str()) {
+                anyhow::bail!("filter '{}' is listed twice", r.id);
+            }
+            for (what, v) in [("source", &r.source), ("kind", &r.kind), ("thread_prefix", &r.thread_prefix)] {
+                if v.as_deref() == Some("") {
+                    anyhow::bail!("filter '{}': {what} is empty (leave it out to match everything)", r.id);
+                }
+            }
+            if r.senders.iter().any(|s| s.is_empty()) {
+                anyhow::bail!("filter '{}': an empty sender in senders", r.id);
             }
         }
         Ok(())

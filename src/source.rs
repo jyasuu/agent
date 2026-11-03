@@ -1,5 +1,7 @@
-use crate::config::SourceConfig;
-use crate::store::Store;
+use crate::audit::{AuditEntry, AuditLog};
+use crate::config::{FilterAction, FilterRule, SourceConfig};
+use crate::filter;
+use crate::store::{EventMeta, Store};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -16,11 +18,15 @@ const MAX_PAYLOAD_CHARS: usize = 100_000;
 const RESTART_BACKOFF: Duration = Duration::from_secs(2);
 
 /// Source protocol, one JSON object per line:
-///   source -> core: {"event":{"key":"<unique id>","payload":"<task text>"}}
+///   source -> core: {"event":{"key":"<unique id>","payload":"<task text>",
+///                             "thread":"<optional>","kind":"<optional>","sender":"<optional>"}}
 ///   core -> source: {"ack":"<key>"}   sent only after the event is durably stored
 /// A source may repeat an event (for example after a restart). The unique key
 /// makes the repeat harmless. A source can only produce events: it never gets a
 /// handle to the stores and cannot touch a running session.
+/// `thread` names the conversation an event belongs to (a pull request, a chat topic). The core puts the
+/// source's name in front of it, so a source can only ever name threads of its own. `kind` and `sender`
+/// are labels the owner's filter rules can match on. All three are optional.
 struct Live {
     child: Child,
     stdin: ChildStdin,
@@ -80,6 +86,7 @@ impl Drop for SourceProc {
 
 pub struct EventSourceHost {
     sources: Vec<SourceProc>,
+    filters: Vec<FilterRule>,
 }
 
 impl EventSourceHost {
@@ -95,7 +102,12 @@ impl EventSourceHost {
             p.spawn()?;
             sources.push(p);
         }
-        Ok(Self { sources })
+        Ok(Self { sources, filters: Vec::new() })
+    }
+
+    /// Replace the filter rules. Takes effect from the next event, so it can be done while running.
+    pub fn set_filters(&mut self, rules: Vec<FilterRule>) {
+        self.filters = rules;
     }
 
     /// Bring the running sources in line with `desired` without touching the ones that did not change.
@@ -139,7 +151,10 @@ impl EventSourceHost {
 
     /// Move up to `max` events per source into the queue, then acknowledge each one.
     /// Returns how many new sessions were created. Restarts a source that died.
-    pub fn drain(&mut self, store: &Store, max: usize) -> Result<usize> {
+    /// Each event passes the filter rules first. A dropped event is counted and acknowledged, and
+    /// nothing else about it is kept. An admitted event is stored with the rule that admitted it, and
+    /// that decision is written to the audit log.
+    pub fn drain(&mut self, store: &Store, audit: &AuditLog, max: usize) -> Result<usize> {
         let mut created = 0;
         for src in self.sources.iter_mut() {
             if src.live.is_none() {
@@ -166,8 +181,38 @@ impl EventSourceHost {
                     continue;
                 };
                 let payload: String = payload.chars().take(MAX_PAYLOAD_CHARS).collect();
-                if store.enqueue_event_once(&src.cfg.name, key, &payload, "owner")?.is_some() {
-                    created += 1;
+                let mut meta = EventMeta {
+                    thread: v["event"]["thread"].as_str().map(str::to_string),
+                    kind: v["event"]["kind"].as_str().map(str::to_string),
+                    sender: v["event"]["sender"].as_str().map(str::to_string),
+                    ..Default::default()
+                };
+                let decision = filter::decide(&self.filters, &src.cfg.name, &meta);
+                if decision.action == FilterAction::Ignore {
+                    store.count_dropped(&decision.rule)?;
+                } else {
+                    meta.rule = Some(decision.rule.clone());
+                    meta.disposition = Some(decision.action.as_str().to_string());
+                    if let Some((eid, sid)) = store.enqueue_event_once_with(&src.cfg.name, key, &payload, "owner", &meta)? {
+                        created += 1;
+                        let stored = store.event_meta(eid)?.unwrap_or_default();
+                        audit.append(&AuditEntry {
+                            session_id: sid,
+                            plugin: src.cfg.name.clone(),
+                            tool: "event".into(),
+                            capability: "event:admit".into(),
+                            tier: "read_only".into(),
+                            decision: "admit".into(),
+                            reason: format!("rule {}: {}", decision.rule, decision.action.as_str()),
+                            args: json!({
+                                "event_id": eid,
+                                "thread": stored.thread,
+                                "kind": stored.kind,
+                                "sender": stored.sender,
+                            })
+                            .to_string(),
+                        })?;
+                    }
                 }
                 // Acknowledge whether it was new or a repeat: either way it is stored.
                 if let Some(live) = src.live.as_mut() {

@@ -517,3 +517,23 @@ only point a source at a channel you trust. The gate still bounds what a hostile
 47. **`hook_guard` matches text, not meaning.** It does not resolve `..` or symlinks and cannot see what a shell will expand, so `rm -rf` has variants it will not catch. It is a seat belt. The gate and the sandbox are the walls.
 48. **Events are at most once.** A crash or a full queue loses events (counted in `dropped`). Use them for notification, metrics and logs, not as a source of truth: the audit log is that.
 49. **Not built:** a hook that rewrites arguments (it would have to go back through the gate and the audit log), an "ask the owner" verdict, and hooks for compaction, the system prompt or tool definitions. Sub-agent sessions share their parent's hooks.
+
+## Threads and filters (stage 7a, 7b)
+
+Event sources may add three optional fields to an event: `thread` (the conversation it belongs to, such as a pull
+request or chat topic), `kind` and `sender`. The core stores the thread with the source's name in front
+(`chat:pr/1`), so a source can only ever name threads of its own. A source that sends none of them works as before.
+
+`filters` in `config.json` are owner-written rules applied before any model sees an event. The first matching rule
+wins; every matcher that is set (`source`, `kind`, `senders`, `thread_prefix`) must match; a rule with no matcher
+matches everything. `action` is `ignore` (dropped and counted, nothing else kept), `candidate` or `explicit_only`
+(admitted, and recorded for the Router in stage 7c). An event that matches nothing is admitted as `explicit_only`.
+With no `filters` at all, every event is admitted exactly as before. Admitted events are written to the audit log
+with the rule that admitted them. Edits to `filters` apply while the daemon runs.
+
+```json
+"filters": [
+  { "id": "bots", "kind": "bot", "action": "ignore" },
+  { "id": "mine", "senders": ["me"], "action": "candidate" }
+]
+```

@@ -211,6 +211,7 @@ fn cmd_init(home: &Path) -> Result<()> {
     let cfg = Config {
         workspace,
         sources: vec![],
+        filters: vec![],
         hooks: vec![],
         agents: Default::default(),
         max_concurrent_sessions: 2,
