@@ -30,6 +30,12 @@ usage: agent [--home DIR] <command>
   status               list recent sessions
   stop                 ask the daemon to pause its sessions and exit
   requeue <session>    hand a stopped session back to the daemon
+  replies              what the Router has told you (only when router.enabled)
+  notices              what needs your attention: pending approvals, sessions flagged [unverified], Workers that
+                       suspended or failed, Watchdog findings (also sent to notify.sink when one is configured)
+  schedules            the schedules in the config and when each last ran
+  health               plugins, event sources and the notification sink: last success, failures since
+  ask-watchdog <q...>  ask the read-only Watchdog a question, e.g. \"why is session 7 stuck\"
 
   approvals            list actions waiting for your approval (daemon mode)
   approve <id>         approve a waiting action
@@ -122,6 +128,58 @@ fn real_main() -> Result<()> {
             }
             Ok(())
         }
+        // What the Router has said to the owner. It is the only component that writes here.
+        "replies" => {
+            let store = Store::open(&home.join("sessions.db"))?;
+            let list = store.list_replies(50)?;
+            if list.is_empty() {
+                println!("no replies from the Router");
+            }
+            for r in list {
+                println!("{:>4}  [{}] {}", r.id, r.channel, r.text.replace('\n', " "));
+            }
+            Ok(())
+        }
+        "notices" => {
+            let store = Store::open(&home.join("sessions.db"))?;
+            let list = store.list_notices(50)?;
+            if list.is_empty() {
+                println!("no notices");
+            }
+            for n in list {
+                let sent = match n.delivered_at {
+                    Some(_) => "sent",
+                    None if n.attempts > 0 => "retrying",
+                    None => "-",
+                };
+                println!("{:>4}  {}  [{}/{}] {} ({})", n.id, agent_core::schedule::utc_label(n.created_at), n.kind, n.severity, n.text.replace('\n', " "), sent);
+            }
+            Ok(())
+        }
+        "schedules" => cmd_schedules(&home),
+        "health" => {
+            let store = Store::open(&home.join("sessions.db"))?;
+            let rows = store.list_health()?;
+            if rows.is_empty() {
+                println!("nothing recorded yet");
+            }
+            let now = agent_core::store::now();
+            for h in rows {
+                let ok = h.last_ok.map(|t| format!("last ok {}s ago", now - t)).unwrap_or_else(|| "never ok".into());
+                if h.error_count > 0 {
+                    println!("{:<28} FAILING x{} ({ok}) {}", h.component, h.error_count, h.last_error.unwrap_or_default());
+                } else {
+                    println!("{:<28} ok ({ok})", h.component);
+                }
+            }
+            Ok(())
+        }
+        "ask-watchdog" => {
+            if rest.is_empty() {
+                bail!("ask-watchdog needs a question, e.g. agent ask-watchdog \"why is session 7 stuck\"");
+            }
+            cmd_ask_watchdog(&home, &rest.join(" "))
+        }
         "stop" => {
             std::fs::write(home.join("stop"), "")?;
             println!("stop requested; the daemon will pause its sessions and exit");
@@ -213,6 +271,10 @@ fn cmd_init(home: &Path) -> Result<()> {
         sources: vec![],
         filters: vec![],
         hooks: vec![],
+        router: Default::default(),
+        schedules: vec![],
+        watchdog: Default::default(),
+        notify: Default::default(),
         agents: Default::default(),
         max_concurrent_sessions: 2,
         approval_timeout_secs: 600,
@@ -353,6 +415,68 @@ fn drive(o: &Opened, sid: i64) -> Result<()> {
             std::process::exit(3);
         }
         Outcome::Paused => unreachable!("only the daemon sets a shutdown flag"),
+        Outcome::RolledOver { .. } => unreachable!("only the Router rolls over"),
+    }
+}
+
+fn cmd_schedules(home: &Path) -> Result<()> {
+    let o = open(home)?;
+    if o.cfg.schedules.is_empty() {
+        println!("no schedules (add `schedules: [{{ \"id\": \"watchdog\", \"cron\": \"*/10 * * * *\", \"template\": \"watchdog\" }}]` to the config)");
+        return Ok(());
+    }
+    let states = o.store.schedule_states()?;
+    for s in &o.cfg.schedules {
+        let last = states.iter().find(|(id, _, _)| id == &s.id);
+        let when = match last {
+            Some((_, slot, Some(sid))) => format!("last slot {} (session {sid})", agent_core::schedule::utc_label(*slot)),
+            Some((_, slot, None)) => format!("last slot {}", agent_core::schedule::utc_label(*slot)),
+            None => "has not run".to_string(),
+        };
+        println!("{:<20} {:<16} {:<16} {}", s.id, s.cron, s.template, when);
+    }
+    Ok(())
+}
+
+/// A question for the Watchdog, answered here in the terminal. It is the same read-only session the schedule
+/// starts: the same grants, the same prompt, the same daily cost cap. Its own findings still go to the notices.
+fn cmd_ask_watchdog(home: &Path, question: &str) -> Result<()> {
+    let o = open(home)?;
+    let provider: Box<dyn ModelProvider> = provider::from_config(&o.cfg.model, &o.home)?;
+    // Created already running, so a daemon never claims it.
+    let sid = o.store.add_watchdog_session(&format!("The owner asks: {question}"), "cli", &o.cfg.watchdog.template, "running")?;
+    // Lean, as in the daemon: no plugin processes, no installed plugins.
+    let mut lean = o.cfg.clone();
+    lean.plugins.clear();
+    lean.extra_plugins.clear();
+    lean.home = PathBuf::new();
+    let mut host = PluginHost::start_for(&lean)?;
+    let gate = Gate::new(&lean.workspace, &agent_core::watchdog::watchdog_grants(&lean), &[o.home.clone()]);
+    let approver = TerminalApprover;
+    let mut runner = Runner {
+        cfg: &lean,
+        store: &o.store,
+        audit: &o.audit,
+        provider: provider.as_ref(),
+        approver: &approver,
+        host: &mut host,
+        gate: &gate,
+        shutdown: None,
+    };
+    match runner.run_session(sid)? {
+        Outcome::Completed { summary } => {
+            println!("{summary}");
+            Ok(())
+        }
+        Outcome::Suspended { reason, .. } => {
+            eprintln!("the Watchdog stopped: {reason}");
+            std::process::exit(2);
+        }
+        Outcome::Interrupted => {
+            eprintln!("interrupted");
+            std::process::exit(3);
+        }
+        Outcome::Paused | Outcome::RolledOver { .. } => unreachable!("only the daemon pauses a session, and only the Router rolls over"),
     }
 }
 

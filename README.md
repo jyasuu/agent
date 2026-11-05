@@ -537,3 +537,130 @@ with the rule that admitted them. Edits to `filters` apply while the daemon runs
   { "id": "mine", "senders": ["me"], "action": "candidate" }
 ]
 ```
+
+## The Router (stages 7c to 7e)
+
+Off by default. With `router.enabled` false, every event becomes its own session exactly as before.
+
+With it on, admitted events (after the filters) go to a **Router** inbox instead of becoming sessions. The Router is one
+resident, lightweight session per home with its own slot (it never counts against `max_concurrent_sessions`) and its own
+daily cost cap (`router.daily_cost_cap`, UTC day, on top of the global caps). Each step it sees up to `router.max_batch`
+events, oldest first, as one block. Every event is wrapped in `<untrusted_event>` tags with its id, source, kind, sender,
+thread and the filter's verdict (`candidate` or `explicit_only`). The Router decides, and only the Router speaks to you.
+
+The Router has no execution tools. Its template (`agents.router`, or a built-in one) may list only `router:*` capabilities,
+and the config is refused if it lists anything else. The runner checks again before every Router run. Its tools:
+
+- `dispatch_task { task, template, thread, previous }` starts a Worker from one of your templates. The Router names a template and a
+  task and nothing else. The Worker holds the template's capabilities **cut down to your own grants** (tier and scope from
+  your grant). `thread`, when given, must be a thread that exists; the Worker is subscribed to it. At most
+  `router.max_open_dispatches` dispatched Workers may be open. `previous` (an `agent-N` that has ended) makes the new Worker's
+  task carry a pointer to that session and its last result, as untrusted data. A finished session is never resumed.
+- `reply { channel, text }` writes to you. The only channel is `terminal`; read it with `agent replies`.
+- `task_status { handle }` summarises a Worker the Router dispatched. `cancel_task { handle }` exists only if you add
+  `router:cancel` to the Router template.
+- `subscribe { handle, thread }`, `unsubscribe_worker { handle, thread }` and `link_threads { a, b }` (capability
+  `router:route`, in the built-in template) change who sees an event and nothing else. The thread must already exist, and the
+  Worker must be a running one the Router dispatched.
+- `recall_object { id, offset }` opens an event (`event-N`), a Worker (`agent-N`) or a thread (its name as shown) and lists the ids
+  next to it: for an event its text (paged at 8000 characters), thread, the events before and after it, the Workers following the
+  thread and whether it went straight to one; for a thread its followers, links and newest events; for a Worker what `task_status`
+  says plus what it follows. Read-only, under `core:recall`, offered to the Router only. Events in a batch already carry `prev` and
+  `followers` ids.
+- `pin` and `recall`, as for any session.
+
+A dispatched Worker is an ordinary session (own context, budget and plugin processes) that never addresses you. It gets a
+`report { text }` tool (capped at 2000 characters), and when it ends the core reports how it ended. Both reach the Router
+as events on the Worker's thread. Only templates named in `router.template` may carry `router:*` capabilities.
+
+**Direct routing (7d).** An event on a thread that a *live* Worker (queued or running) follows, or on a thread linked to one it
+follows (one hop, never transitive), goes to that Worker's mailbox with no Router model call. The Router still sees it, listed as
+an `observed_event` with the Workers it went to. Observations never start a Router step: they ride along with the next batch,
+and at most 200 unshown ones are kept. A Worker that is finished, suspended, failed or interrupted is not live, so its thread's
+events go to the Router, which can dispatch new work. Mailbox events are put in front of the Worker once, in order, at the top of
+its next turn (before a model call, never during one), wrapped as untrusted. When a Worker stops, or stops following a thread,
+whatever it had not seen goes back to the Router as a decision. A Worker has two more tools: `unsubscribe { thread }` and
+`handoff { reason }`, which gives up all its threads and tells the Router why. Routing is not authority: none of this changes any
+grant.
+
+```json
+"router": { "enabled": true, "template": "router", "max_batch": 10, "daily_cost_cap": 2.0,
+            "max_open_dispatches": 8, "policy": "Act on bug reports. Ignore chatter." },
+"agents": { "coder": { "description": "reads and edits code",
+                       "grants": [{ "capability": "fs:read" }, { "capability": "fs:write" }] } }
+```
+
+**Crashes and outages.** Taking events from the inbox and writing them into the Router's log is one transaction, so an event is
+either still queued or already in the log the Router resumes from. A Router step cut off by a crash or a shutdown resumes on
+the next start. If the Router's model is down, a capped Router waits, and events stay queued; plain sessions keep running.
+After a failed step the daemon waits 30 seconds before trying again.
+
+**Rollover (7e).** When compaction cannot bring the Router's context under the hard limit, the Router does not suspend. In one
+transaction the old session is closed (status `closed`) and a new Router session is born holding a handoff note: why, the Router's
+pins (also carried into the new log, so they survive the next rollover), the Workers still open with their threads and the first
+200 characters of their tasks, and the last batch it was working on, clipped, with every event id in it so each can be opened whole
+with `recall_object`. The unshown inbox and the mailboxes are untouched, and the daily cost cap sums over all Router sessions. If
+the fresh session would itself be over the compaction threshold (the prompt and tools alone fill the window), rolling over would only
+repeat, so the Router suspends as before.
+
+**Not built yet** (later stage): speculative background work (7g). A lighter model for the Router is not yet selectable: the
+provider takes no per-template model. A thread link cannot be removed by an agent, and there is no owner command for it yet.
+
+## Scheduler, notifier and Watchdog (stage 7f)
+
+All of it is off until you configure it. With none of the keys below, behavior is exactly as in 7e.
+
+```json
+"schedules": [ { "id": "watchdog", "cron": "*/10 * * * *", "template": "watchdog" },
+               { "id": "nightly",  "cron": "0 3 * * 1-5",  "template": "coder" } ],
+"watchdog":  { "daily_cost_cap": 0.5, "repeat_after_secs": 21600, "stall_after_secs": 900 },
+"notify":    { "sink": { "name": "file", "command": "target/debug/notify_file", "args": ["/var/log/agent-notices.jsonl"] },
+               "timeout_secs": 10 }
+```
+
+**Scheduler.** Five-field cron: numbers, `*`, `*/n`, lists and ranges, nothing else (names, `?`, `L`, `a-b/n` and `@daily` are refused
+when the file is read, like any misspelled filter or hook). Evaluated in UTC. A schedule fires for the minute it matches and never
+again for it: the last slot is stored in the database, so a restart cannot run it twice. There is no back-fill: a daemon that was
+down at 03:00 does not run the 03:00 job at 03:40. A schedule is skipped while its previous run is still going. Every decision
+(`fired`, `skipped`) is in the audit log. `template` is an owner template (a Worker with the template's grants cut down to yours) or
+the Watchdog. `agent schedules` shows each schedule and when it last ran.
+
+**Notifier.** Notices go to a durable outbox (the `notices` table), so nothing is lost while a sink is down. Four kinds: an approval
+is waiting (facts only: tool, capability, tier, never its arguments), a session finished `[unverified]`, a Worker suspended or
+failed, and a Watchdog finding. The terminal route is built in: `agent notices` lists them and `agent daemon` prints them as they
+appear. The optional sink is an out-of-process program speaking JSON lines like a hook: it receives `{"id":N,"notice":{...}}` and
+answers `{"id":N,"ok":true}`. A notice is marked sent only after that acknowledgement, so delivery is at least once and the sink
+dedupes on `id`. A round that leaves notices unacknowledged is retried after ten seconds. `notify_file` is a ready sink that appends
+lines to a file, dedupes by `id`, and doubles as the test sink.
+
+**Watchdog.** A scheduled, read-only session with its own slot (it never takes a Worker slot and a Worker slot never takes it). It
+holds `watchdog:inspect`, `watchdog:notify` and `core:recall` over its own log, and nothing else: no file, execution or spawn tool,
+and no way to cancel, approve or edit. `inspect` returns session status, step counts, time since each session's last log entry
+(measured by the core, flagged against `stall_after_secs`), sessions waiting for an approval (not counted as stalled), open
+approvals, the Router's backlog, and plugin, source and sink health; goals, log excerpts and error text come wrapped as untrusted
+data. `notify` writes one finding to the outbox; an identical one (same subject, same sessions) repeats at most once per
+`repeat_after_secs`. The Watchdog has its own daily cost cap, apart from the Router's; a run that cannot start because of it is
+closed at once and you get one notice that nothing is watching. A run that fails to finish also sends one. Only the template named in
+`watchdog.template` may hold `watchdog:*` capabilities, only those, and an owner grant may not list them: the config is refused
+otherwise, and the runner refuses to run the Watchdog with anything more.
+
+**Health.** A small `health` table (`agent health`) records, per component, the last success and the failures since: plugins (fed
+from tool calls, so a timeout or a crash counts and a tool's own error does not), event sources (a source that will not start or
+whose process exits; it counts as working again only after staying up ten seconds) and the sink. This is how the Watchdog sees a
+dead source or a plugin that keeps failing.
+
+**Ask the Watchdog.** `agent ask-watchdog "why is session 7 stuck"` runs the same read-only session in the terminal with your
+question and prints its answer. It uses the same grants, prompt and daily cap.
+
+Known limits 52. **The Watchdog is a model judging progress and can be wrong.** It only notifies, so a mistake costs attention, not
+damage. The stall threshold is the core's arithmetic; whether a quiet Worker is stuck or just thinking is the model's call.
+53. **A sink is not sandboxed by the core.** It starts with an empty environment and no handle to the stores, but it is a program you
+named; wrap its command in your own sandbox if it needs one. 54. **A flushed backlog.** Notices wait in the outbox when no sink is
+configured; adding a sink later sends all of them. 55. **Scheduled Workers count as dispatched Workers** for the Router's
+`max_open_dispatches` and `task_status`. 56. **Health is fed from the runner, not the plugin host**, so a plugin that fails only
+between sessions (a crash while idle) is noticed at its next call.
+
+Known limits 50. **The Router is the most exposed component.** It reads every channel. Wrapping and near-zero authority reduce
+the risk of prompt injection but cannot remove it: a hostile message can still mislead a dispatch, so keep templates narrow and
+`max_open_dispatches` low. 51. **A Worker's task text is written by the Router**, so it can carry whatever a hostile event
+persuaded the Router to say. The Worker's powers are still only the template's, narrowed.

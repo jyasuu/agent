@@ -3,7 +3,7 @@ name = "agent"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
-description = "Pluggable, self-upgrading agent: stages 1 to 4 (loop, daemon, compaction, sub-agents, verifier, evals)"
+description = "Pluggable, self-upgrading agent: stages 1 to 7f (loop, daemon, compaction, sub-agents, verifier, evals, threads, filters, Router, direct routing, recall, rollover, scheduler, notifier, Watchdog)"
 
 [lib]
 name = "agent_core"
@@ -20,6 +20,10 @@ path = "src/bin/plugin_fs.rs"
 [[bin]]
 name = "plugin_check"
 path = "src/bin/plugin_check.rs"
+
+[[bin]]
+name = "notify_file"
+path = "src/bin/notify_file.rs"
 
 [[bin]]
 name = "source_inbox"

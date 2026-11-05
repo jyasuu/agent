@@ -38,7 +38,14 @@ struct SourceProc {
     workspace: PathBuf,
     live: Option<Live>,
     last_start: Option<Instant>,
+    /// When this source was last recorded as healthy, so a quiet, working source is not written to the store at every tick.
+    last_ok_mark: Option<Instant>,
 }
+
+/// A source must stay up this long after a start before it counts as working again. One that starts and dies
+/// at once keeps its failure count climbing instead of resetting at every restart.
+const STABLE_AFTER: Duration = Duration::from_secs(10);
+const OK_MARK_EVERY: Duration = Duration::from_secs(30);
 
 impl SourceProc {
     fn spawn(&mut self) -> Result<()> {
@@ -85,6 +92,8 @@ impl Drop for SourceProc {
 }
 
 pub struct EventSourceHost {
+    /// When true (the Router is on), admitted events go to the Router's inbox and no session is created.
+    routed: bool,
     sources: Vec<SourceProc>,
     filters: Vec<FilterRule>,
 }
@@ -98,11 +107,17 @@ impl EventSourceHost {
                 workspace: workspace.to_path_buf(),
                 live: None,
                 last_start: None,
+                last_ok_mark: None,
             };
             p.spawn()?;
             sources.push(p);
         }
-        Ok(Self { sources, filters: Vec::new() })
+        Ok(Self { sources, filters: Vec::new(), routed: false })
+    }
+
+    /// Send admitted events to the Router's inbox (true) or make each one a session (false). Can be changed while running.
+    pub fn set_routed(&mut self, routed: bool) {
+        self.routed = routed;
     }
 
     /// Replace the filter rules. Takes effect from the next event, so it can be done while running.
@@ -131,7 +146,7 @@ impl EventSourceHost {
                     continue;
                 }
             }
-            let mut p = SourceProc { cfg: c.clone(), workspace: workspace.to_path_buf(), live: None, last_start: None };
+            let mut p = SourceProc { cfg: c.clone(), workspace: workspace.to_path_buf(), live: None, last_start: None, last_ok_mark: None };
             match p.spawn() {
                 Ok(()) => match existing {
                     Some(i) => {
@@ -160,9 +175,18 @@ impl EventSourceHost {
             if src.live.is_none() {
                 let due = src.last_start.map(|t| t.elapsed() >= RESTART_BACKOFF).unwrap_or(true);
                 if due {
-                    let _ = src.spawn();
+                    // The Watchdog reads this: a source that will not start is a silent outage otherwise.
+                    if let Err(e) = src.spawn() {
+                        let _ = store.health_error(&format!("source:{}", src.cfg.name), &format!("{e:#}"));
+                    }
                 }
                 continue;
+            }
+            if src.last_start.map(|t| t.elapsed() >= STABLE_AFTER).unwrap_or(false)
+                && src.last_ok_mark.map(|t| t.elapsed() >= OK_MARK_EVERY).unwrap_or(true)
+            {
+                let _ = store.health_ok(&format!("source:{}", src.cfg.name));
+                src.last_ok_mark = Some(Instant::now());
             }
             for _ in 0..max {
                 let msg = {
@@ -173,6 +197,8 @@ impl EventSourceHost {
                     Ok(v) => v,
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
+                        let _ = store.health_error(&format!("source:{}", src.cfg.name), "the source process exited");
+                        src.last_ok_mark = None;
                         src.kill();
                         break;
                     }
@@ -193,7 +219,12 @@ impl EventSourceHost {
                 } else {
                     meta.rule = Some(decision.rule.clone());
                     meta.disposition = Some(decision.action.as_str().to_string());
-                    if let Some((eid, sid)) = store.enqueue_event_once_with(&src.cfg.name, key, &payload, "owner", &meta)? {
+                    let stored_ids = if self.routed {
+                        store.enqueue_event_routed(&src.cfg.name, key, &payload, &meta)?.map(|e| (e, 0))
+                    } else {
+                        store.enqueue_event_once_with(&src.cfg.name, key, &payload, "owner", &meta)?
+                    };
+                    if let Some((eid, sid)) = stored_ids {
                         created += 1;
                         let stored = store.event_meta(eid)?.unwrap_or_default();
                         audit.append(&AuditEntry {
@@ -203,7 +234,7 @@ impl EventSourceHost {
                             capability: "event:admit".into(),
                             tier: "read_only".into(),
                             decision: "admit".into(),
-                            reason: format!("rule {}: {}", decision.rule, decision.action.as_str()),
+                            reason: format!("rule {}: {}{}", decision.rule, decision.action.as_str(), if self.routed { " -> router" } else { "" }),
                             args: json!({
                                 "event_id": eid,
                                 "thread": stored.thread,
@@ -218,6 +249,8 @@ impl EventSourceHost {
                 if let Some(live) = src.live.as_mut() {
                     let ack = json!({ "ack": key }).to_string();
                     if writeln!(live.stdin, "{ack}").and_then(|_| live.stdin.flush()).is_err() {
+                        let _ = store.health_error(&format!("source:{}", src.cfg.name), "the source stopped reading its acknowledgements");
+                        src.last_ok_mark = None;
                         src.kill();
                         break;
                     }

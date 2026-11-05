@@ -435,6 +435,7 @@ fn outcome_name(o: &Outcome) -> &'static str {
         Outcome::Suspended { .. } => "suspended",
         Outcome::Interrupted => "interrupted",
         Outcome::Paused => "paused",
+        Outcome::RolledOver { .. } => "rolled_over",
     }
 }
 

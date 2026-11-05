@@ -415,6 +415,96 @@ fn default_approval_timeout() -> u64 {
     600
 }
 
+/// The Router (stage 7c): one resident, lightweight session per home that sees every admitted event,
+/// decides what to do with it and is the only component that speaks to the owner. Off by default; with it
+/// off, every event becomes its own session exactly as before.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RouterConfig {
+    pub enabled: bool,
+    /// Name of the owner-written template that defines the Router (`agents.<name>`). When there is no such
+    /// template, a built-in one is used. Its grants may only be `router:*` capabilities.
+    pub template: String,
+    /// Most events shown to the Router in one step. A burst beyond this waits for the next step.
+    pub max_batch: usize,
+    /// The Router's own spending cap per UTC day, on top of the global caps. It stops the Router and nothing else.
+    pub daily_cost_cap: f64,
+    /// Most Workers the Router may have open (queued or running) at once.
+    pub max_open_dispatches: usize,
+    /// Owner-written text that tells the Router what is worth acting on. Lives in this file, which no agent tool can write.
+    pub policy: String,
+}
+
+impl Default for RouterConfig {
+    fn default() -> Self {
+        Self { enabled: false, template: "router".into(), max_batch: 10, daily_cost_cap: 2.0, max_open_dispatches: 8, policy: String::new() }
+    }
+}
+
+/// One owner-written schedule (stage 7f). The daemon starts a session from `template` each time the cron
+/// expression matches, in UTC, with no back-fill after downtime. `template` is either an owner template
+/// (a Worker, with the grants the template allows cut down to the owner's) or the Watchdog's name.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleConfig {
+    pub id: String,
+    /// Five fields: minute hour day-of-month month day-of-week. Numbers, `*`, `*/n`, lists and ranges.
+    pub cron: String,
+    pub template: String,
+}
+
+/// The Watchdog (stage 7f): a scheduled, read-only session that judges whether work is progressing and tells
+/// the owner through the notifier. It observes and reports. It cannot cancel, approve, edit or spawn anything.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WatchdogConfig {
+    /// Name of the template that defines the Watchdog (`agents.<name>`, built in when absent). It may hold
+    /// only `watchdog:*` capabilities, and no other template may hold them.
+    pub template: String,
+    /// The Watchdog's own spending cap per UTC day, apart from the Router's and on top of the global caps.
+    pub daily_cost_cap: f64,
+    /// An identical finding is sent at most once in this many seconds.
+    pub repeat_after_secs: u64,
+    /// How long a running Worker may go without a step before the Watchdog is told to treat it as stalled.
+    pub stall_after_secs: u64,
+}
+
+impl Default for WatchdogConfig {
+    fn default() -> Self {
+        Self { template: "watchdog".into(), daily_cost_cap: 0.5, repeat_after_secs: 6 * 3600, stall_after_secs: 900 }
+    }
+}
+
+/// Where notices go besides the terminal (stage 7f). An out-of-process sink the owner names, speaking JSON
+/// lines like a hook: the core writes `{"id":N,"notice":{...}}` and waits for `{"id":N,"ok":true}`. A notice
+/// that is not acknowledged stays in the outbox and is sent again, so delivery is at least once and the sink
+/// dedupes by `id`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SinkConfig {
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Environment for the sink (it starts with an empty one), for example a webhook URL.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotifyConfig {
+    pub sink: Option<SinkConfig>,
+    /// How long one delivery round may take before the sink is stopped. What it did not acknowledge is retried.
+    pub timeout_secs: u64,
+}
+
+impl Default for NotifyConfig {
+    fn default() -> Self {
+        Self { sink: None, timeout_secs: 10 }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub workspace: PathBuf,
@@ -428,6 +518,18 @@ pub struct Config {
     /// Owner-written hooks. See `HookConfig`.
     #[serde(default)]
     pub hooks: Vec<HookConfig>,
+    /// The resident Router. See `RouterConfig`.
+    #[serde(default)]
+    pub router: RouterConfig,
+    /// Owner-written schedules. See `ScheduleConfig`.
+    #[serde(default)]
+    pub schedules: Vec<ScheduleConfig>,
+    /// The scheduled, read-only Watchdog. See `WatchdogConfig`.
+    #[serde(default)]
+    pub watchdog: WatchdogConfig,
+    /// Where notices go besides the terminal. See `NotifyConfig`.
+    #[serde(default)]
+    pub notify: NotifyConfig,
     /// Raise this deliberately, once budgets and the audit log have earned your trust.
     #[serde(default = "default_concurrency")]
     pub max_concurrent_sessions: usize,
@@ -527,6 +629,9 @@ impl Config {
         cfg.validate_hooks().with_context(|| format!("in {}", path.display()))?;
         cfg.validate_agents().with_context(|| format!("in {}", path.display()))?;
         cfg.validate_filters().with_context(|| format!("in {}", path.display()))?;
+        cfg.validate_router().with_context(|| format!("in {}", path.display()))?;
+        cfg.validate_watchdog().with_context(|| format!("in {}", path.display()))?;
+        cfg.validate_schedules().with_context(|| format!("in {}", path.display()))?;
         cfg.seal();
         Ok(cfg)
     }
@@ -546,6 +651,12 @@ impl Config {
             }
             for g in &t.grants {
                 let c = g.capability.as_str();
+                if c.starts_with("router:") && name != &self.router.template {
+                    anyhow::bail!("agent template '{name}': '{c}' belongs to the Router, and only the template named in router.template may hold router capabilities");
+                }
+                if c.starts_with("watchdog:") && name != &self.watchdog.template {
+                    anyhow::bail!("agent template '{name}': '{c}' belongs to the Watchdog, and only the template named in watchdog.template may hold watchdog capabilities");
+                }
                 if c.starts_with("core:") || c.starts_with("agent:") {
                     anyhow::bail!("agent template '{name}': '{c}' cannot be listed in grants (use can_spawn for spawning; pin and recall come with every agent)");
                 }
@@ -566,6 +677,112 @@ impl Config {
             }
             if t.budget.max_steps == Some(0) || t.budget.max_tokens == Some(0) || t.budget.max_wall_secs == Some(0) {
                 anyhow::bail!("agent template '{name}': a budget ceiling of 0 would make the agent unable to start");
+            }
+        }
+        Ok(())
+    }
+
+    /// The Router is the most exposed component (it reads every channel), so its power is checked when the
+    /// file is read: it may hold only `router:*` capabilities, can start nothing of its own and sees no plugin tool.
+    pub fn validate_router(&self) -> Result<()> {
+        let r = &self.router;
+        if r.template.is_empty() || r.template.len() > 40 {
+            anyhow::bail!("router.template must be a template name (40 characters at most)");
+        }
+        if r.max_batch == 0 || r.max_batch > 200 {
+            anyhow::bail!("router.max_batch must be between 1 and 200");
+        }
+        if !(r.daily_cost_cap.is_finite() && r.daily_cost_cap > 0.0) {
+            anyhow::bail!("router.daily_cost_cap must be a positive number");
+        }
+        if r.max_open_dispatches == 0 {
+            anyhow::bail!("router.max_open_dispatches must be at least 1");
+        }
+        if r.policy.chars().count() > 8000 {
+            anyhow::bail!("router.policy is longer than 8000 characters");
+        }
+        let t = crate::router::router_template(self);
+        for g in &t.grants {
+            if !crate::router::ROUTER_CAPABILITIES.contains(&g.capability.as_str()) {
+                anyhow::bail!(
+                    "the Router template '{}' lists '{}': it may hold only {}",
+                    r.template, g.capability, crate::router::ROUTER_CAPABILITIES.join(", ")
+                );
+            }
+        }
+        if t.can_spawn || t.tools.is_some() {
+            anyhow::bail!("the Router template '{}' cannot set can_spawn or tools: it has no plugin tools and starts nothing itself", r.template);
+        }
+        Ok(())
+    }
+
+    /// The Watchdog reads everything about the system, so its power is checked when the file is read: only
+    /// `watchdog:*` capabilities, nothing it could start, no plugin tool. No other template and no owner grant may carry them.
+    pub fn validate_watchdog(&self) -> Result<()> {
+        let w = &self.watchdog;
+        if w.template.is_empty() || w.template.len() > 40 || !w.template.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            anyhow::bail!("watchdog.template must be a template name (letters, digits, '-' and '_', 40 at most)");
+        }
+        if w.template == self.router.template {
+            anyhow::bail!("watchdog.template and router.template are both '{}': they must be different templates", w.template);
+        }
+        if !(w.daily_cost_cap.is_finite() && w.daily_cost_cap > 0.0) {
+            anyhow::bail!("watchdog.daily_cost_cap must be a positive number");
+        }
+        if w.repeat_after_secs < 60 {
+            anyhow::bail!("watchdog.repeat_after_secs must be at least 60");
+        }
+        if w.stall_after_secs < 60 {
+            anyhow::bail!("watchdog.stall_after_secs must be at least 60");
+        }
+        let t = crate::watchdog::watchdog_template(self);
+        for g in &t.grants {
+            if !crate::watchdog::WATCHDOG_CAPABILITIES.contains(&g.capability.as_str()) {
+                anyhow::bail!(
+                    "the Watchdog template '{}' lists '{}': it may hold only {}",
+                    w.template, g.capability, crate::watchdog::WATCHDOG_CAPABILITIES.join(", ")
+                );
+            }
+        }
+        if t.can_spawn || t.tools.is_some() {
+            anyhow::bail!("the Watchdog template '{}' cannot set can_spawn or tools: it has no plugin tools and starts nothing itself", w.template);
+        }
+        if let Some(g) = self.grants.iter().find(|g| g.capability.starts_with("watchdog:")) {
+            anyhow::bail!("grants lists '{}': watchdog capabilities belong to the Watchdog template alone", g.capability);
+        }
+        let n = &self.notify;
+        if !(1..=120).contains(&n.timeout_secs) {
+            anyhow::bail!("notify.timeout_secs must be between 1 and 120");
+        }
+        if let Some(s) = &n.sink {
+            if s.name.is_empty() || s.name.len() > 40 || !s.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                anyhow::bail!("notify.sink.name '{}' may use only letters, digits, '-' and '_' (40 at most)", s.name);
+            }
+            if s.command.is_empty() {
+                anyhow::bail!("notify.sink '{}' has no command", s.name);
+            }
+        }
+        Ok(())
+    }
+
+    /// A schedule that is misspelled must stop the agent from starting: a job you wrote to run at 03:00 should
+    /// never be quietly read some other way, or skipped.
+    pub fn validate_schedules(&self) -> Result<()> {
+        let mut seen = std::collections::HashSet::new();
+        for s in &self.schedules {
+            if s.id.is_empty() || s.id.len() > 40 || !s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                anyhow::bail!("schedule id '{}' may use only letters, digits, '-' and '_' (40 at most)", s.id);
+            }
+            if !seen.insert(s.id.as_str()) {
+                anyhow::bail!("schedule '{}' is listed twice", s.id);
+            }
+            crate::schedule::Cron::parse(&s.cron).with_context(|| format!("schedule '{}': cron '{}'", s.id, s.cron))?;
+            if s.template == self.router.template {
+                anyhow::bail!("schedule '{}': '{}' is the Router, which runs by itself and cannot be scheduled", s.id, s.template);
+            }
+            if s.template != self.watchdog.template && !self.agents.contains_key(&s.template) {
+                anyhow::bail!("schedule '{}': there is no template named '{}' (templates: {})", s.id, s.template,
+                    std::iter::once(self.watchdog.template.as_str()).chain(self.agents.keys().map(|k| k.as_str())).collect::<Vec<_>>().join(", "));
             }
         }
         Ok(())
