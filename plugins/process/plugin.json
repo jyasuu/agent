@@ -1,0 +1,172 @@
+{
+  "name": "process",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "process_start",
+      "capability": "process:write",
+      "scope_args": [],
+      "description": "Start a child process. command is a list of argv strings, or a shell string. Returns session_id and pid.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "cwd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "process_list",
+      "capability": "process:read",
+      "scope_args": [],
+      "description": "List process sessions with status and exit code.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "process_log",
+      "capability": "process:read",
+      "scope_args": [],
+      "description": "Read accumulated output lines of a session (offset/limit paging).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "process_poll",
+      "capability": "process:read",
+      "scope_args": [],
+      "description": "Wait up to timeout_ms for new output or exit; returns output since the last poll.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "process_write",
+      "capability": "process:write",
+      "scope_args": [],
+      "description": "Write raw text to a session's stdin; eof closes stdin.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "eof": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "data"
+        ]
+      }
+    },
+    {
+      "name": "process_send_keys",
+      "capability": "process:write",
+      "scope_args": [],
+      "description": "Send named keys: enter, tab, escape, space, backspace, up/down/left/right, home, end, pageup, pagedown, delete, f1-f12, c-<char> (c-c interrupts).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "eof": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "keys"
+        ]
+      }
+    },
+    {
+      "name": "process_kill",
+      "capability": "process:write",
+      "scope_args": [],
+      "description": "Terminate a session's whole process group (SIGTERM, then SIGKILL).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "name": "process_clear",
+      "capability": "process:write",
+      "scope_args": [],
+      "description": "Remove a finished session from tracking. Errors if still running.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    }
+  ]
+}

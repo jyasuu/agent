@@ -1,0 +1,230 @@
+{
+  "name": "adapters",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "map_geocode",
+      "capability": "map:read",
+      "scope_args": [],
+      "description": "Geocode a place name or address to coordinates.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "map_navigation",
+      "capability": "map:read",
+      "scope_args": [],
+      "description": "Route between origin and destination; returns distance, duration estimate and steps. Mode: walking|driving|transit|cycling.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "destination"
+        ]
+      }
+    },
+    {
+      "name": "map_reverse_geocode",
+      "capability": "map:read",
+      "scope_args": [],
+      "description": "Reverse-geocode coordinates to the nearest place/address.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      }
+    },
+    {
+      "name": "media_generate_icon",
+      "capability": "media:write",
+      "scope_args": [],
+      "description": "Generate a square icon from a prompt; writes an SVG file and returns its path and sha256.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "name": "media_generate_video",
+      "capability": "media:write",
+      "scope_args": [],
+      "description": "Generate a video from a prompt; writes a placeholder file with metadata and returns its path and sha256.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "duration_secs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "name": "media_image_gen",
+      "capability": "media:write",
+      "scope_args": [],
+      "description": "Generate an image from a prompt; writes an SVG file and returns its path and sha256. Size like 1024x1024.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "name": "ads_resolve_entities",
+      "capability": "ads:read",
+      "scope_args": [],
+      "description": "Resolve ad entity names (account/campaign/ad set/ad) to ids.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "device_describe",
+      "capability": "device:read",
+      "scope_args": [],
+      "description": "Describe one paired device by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "device_invoke",
+      "capability": "device:write",
+      "scope_args": [],
+      "description": "Invoke a command on a paired device; returns the device result.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "device_list",
+      "capability": "device:read",
+      "scope_args": [],
+      "description": "List paired devices.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "device_unpair",
+      "capability": "device:write",
+      "scope_args": [],
+      "description": "Unpair a device by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

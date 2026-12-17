@@ -1,0 +1,551 @@
+{
+  "cases": [
+    {
+      "id": "memory-loop",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "tags": "preference drink",
+              "text": "yen drinks bubble tea, half sugar"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "is_error": false
+          },
+          "save": {
+            "mem": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "bubble tea"
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "contains": "half sugar",
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$mem"
+            },
+            "tool": "memory_get"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "text": "yen drinks bubble tea, half sugar"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$mem"
+            },
+            "tool": "memory_explain"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "source": "memory_save",
+              "tags": "preference drink"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$mem"
+            },
+            "tool": "memory_forget"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "deleted": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "bubble"
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "results": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "todo-roundtrip",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "todos": [
+                {
+                  "status": "completed",
+                  "text": "design plugin"
+                },
+                {
+                  "status": "in_progress",
+                  "text": "run fake cases"
+                }
+              ]
+            },
+            "tool": "todo_write"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "count": 2
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "todo_list"
+          },
+          "expect": {
+            "contains": "run fake cases",
+            "is_error": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "tracking-lifecycle",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "description": "Nov trip",
+              "title": "Kyoto hotel booking"
+            },
+            "tool": "tracking_create"
+          },
+          "expect": {
+            "is_error": false
+          },
+          "save": {
+            "trk": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "kyoto hotel"
+            },
+            "tool": "tracking_search"
+          },
+          "expect": {
+            "contains": "Kyoto hotel booking",
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "description": "Nov trip, 3 nights",
+              "id": "$trk"
+            },
+            "tool": "tracking_update"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "description": "Nov trip, 3 nights",
+              "status": "active"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$trk",
+              "text": "confirmation received"
+            },
+            "tool": "tracking_create_entry"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$trk"
+            },
+            "tool": "tracking_get"
+          },
+          "expect": {
+            "contains": "confirmation received",
+            "is_error": false
+          },
+          "save": {
+            "entry": "entries.0.id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "entry_id": "$entry",
+              "text": "confirmation verified"
+            },
+            "tool": "tracking_update_entry"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "status": "active"
+            },
+            "tool": "tracking_list"
+          },
+          "expect": {
+            "contains": "Kyoto hotel booking",
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$trk",
+              "reason": "trip done",
+              "status": "completed"
+            },
+            "tool": "tracking_set_status"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "completed"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "entry_id": "$entry"
+            },
+            "tool": "tracking_delete_entry"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "deleted": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$trk"
+            },
+            "tool": "tracking_delete"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "tracking_list"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "items": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "goal-lifecycle",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "description": "146 functions",
+              "title": "Replicate core tools"
+            },
+            "tool": "goal_create"
+          },
+          "expect": {
+            "is_error": false
+          },
+          "save": {
+            "goal": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "replicate core"
+            },
+            "tool": "goal_search"
+          },
+          "expect": {
+            "contains": "Replicate core tools",
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "description": "146 functions, pluggable",
+              "id": "$goal"
+            },
+            "tool": "goal_update"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "description": "146 functions, pluggable"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$goal",
+              "text": "phase 1 done"
+            },
+            "tool": "goal_create_entry"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$goal"
+            },
+            "tool": "goal_get"
+          },
+          "expect": {
+            "contains": "phase 1 done",
+            "is_error": false
+          },
+          "save": {
+            "gentry": "entries.0.id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "entry_id": "$gentry",
+              "text": "phase 1 verified"
+            },
+            "tool": "goal_update_entry"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "status": "active"
+            },
+            "tool": "goal_list"
+          },
+          "expect": {
+            "contains": "Replicate core tools",
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$goal",
+              "reason": "coverage confirmed",
+              "status": "completed"
+            },
+            "tool": "goal_set_status"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "completed"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "entry_id": "$gentry"
+            },
+            "tool": "goal_delete_entry"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "deleted": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$goal"
+            },
+            "tool": "goal_delete"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "goal_list"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "items": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "error-handling",
+      "steps": [
+        {
+          "call": {
+            "args": {},
+            "tool": "unknown_tool_xyz"
+          },
+          "expect": {
+            "contains": "unknown tool",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "mem-9999"
+            },
+            "tool": "memory_get"
+          },
+          "expect": {
+            "contains": "not found",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "goal-9999",
+              "status": "bogus"
+            },
+            "tool": "goal_set_status"
+          },
+          "expect": {
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "memory_forget"
+          },
+          "expect": {
+            "contains": "needs id or query",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "todo_list"
+          },
+          "expect": {
+            "is_error": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "goal-briefing",
+      "steps": [
+        {
+          "call": {
+            "tool": "goal_create",
+            "args": {
+              "title": "briefing goal"
+            }
+          },
+          "save": {
+            "g": "id"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "tool": "goal_create_briefing",
+            "args": {
+              "goal_id": "$g",
+              "title": "weekly"
+            }
+          },
+          "save": {
+            "b": "id"
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "tool": "goal_delete_briefing",
+            "args": {
+              "briefing_id": "$b"
+            }
+          },
+          "expect": {
+            "is_error": false
+          }
+        },
+        {
+          "call": {
+            "tool": "goal_delete_briefing",
+            "args": {
+              "briefing_id": "$b"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "not found"
+          }
+        }
+      ]
+    }
+  ],
+  "comment": "Fake-API cases: a scripted model feeds fixed tool calls; each step asserts the fixed expected output. No live API needed. $var substitutes a value saved from an earlier step.",
+  "plugin": "plugins/state/plugin.py"
+}

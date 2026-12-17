@@ -1,0 +1,231 @@
+{
+  "name": "meta",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "muse_connector_search",
+      "capability": "meta:read",
+      "scope_args": [],
+      "description": "Search the local connector catalog by name or capability.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "query": {
+            "type": "string"
+          },
+          "maxResults": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "muse_create_options",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Record an options-widget intent: tappable reply choices.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "button_style": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "options"
+        ]
+      }
+    },
+    {
+      "name": "muse_db",
+      "capability": "meta:read",
+      "scope_args": [],
+      "description": "Run a read-only SELECT against a sqlite db in the state dir.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string"
+          },
+          "db": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ]
+      }
+    },
+    {
+      "name": "muse_nothing_to_do",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Record the intent to end the turn without replying.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "muse_offer_preference",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Offer to save a preference; records the offer, saves nothing yet.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {},
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "muse_react_to_user_message",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Record a reaction intent (emoji) for a user message.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "emoji"
+        ]
+      }
+    },
+    {
+      "name": "muse_session_status",
+      "capability": "meta:read",
+      "scope_args": [],
+      "description": "Session/plugin status statistics: intents, preferences, catalog size.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "muse_set_preferred",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Save a preferred value (key/value) durably.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "muse_skill_search",
+      "capability": "meta:read",
+      "scope_args": [],
+      "description": "Search the local skill catalog by task or capability.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "query": {
+            "type": "string"
+          },
+          "maxResults": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "muse_skip_reply",
+      "capability": "meta:write",
+      "scope_args": [],
+      "description": "Record the intent to skip replying to this message.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "muse_visual_grounding",
+      "capability": "meta:read",
+      "scope_args": [
+        "image_path"
+      ],
+      "description": "Locate objects in an image (fake provider: deterministic coords).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "image_path": {
+            "type": "string"
+          },
+          "object_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "format_type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_path",
+          "object_names"
+        ]
+      }
+    }
+  ]
+}

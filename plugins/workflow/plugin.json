@@ -1,0 +1,273 @@
+{
+  "name": "workflow",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "workflow_create",
+      "capability": "workflow:write",
+      "scope_args": [],
+      "description": "Create a workflow from JSON steps (set/append/echo/sleep_ms/fail).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "definition": {}
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "workflow_delete",
+      "capability": "workflow:write",
+      "scope_args": [],
+      "description": "Delete a workflow definition.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "workflow_launch",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Run a workflow synchronously; returns the finished run.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workflow_id": {
+            "type": "string"
+          },
+          "variables": {}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_launch_async",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Start a workflow in the background; returns its run id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workflow_id": {
+            "type": "string"
+          },
+          "variables": {}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_list",
+      "capability": "workflow:read",
+      "scope_args": [],
+      "description": "List workflow definitions.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_list_runs",
+      "capability": "workflow:read",
+      "scope_args": [],
+      "description": "List runs, optionally for one workflow.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_pause",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Pause a running background run between steps.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_resume",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Resume a paused run.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_save_run",
+      "capability": "workflow:write",
+      "scope_args": [],
+      "description": "Save a durable snapshot of a run.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_stop",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Stop a running background run.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_stop_agent",
+      "capability": "workflow:run",
+      "scope_args": [],
+      "description": "Stop the agent/run with the given run id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "workflow_update",
+      "capability": "workflow:write",
+      "scope_args": [],
+      "description": "Update a workflow's name or steps.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "definition": {}
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "workflow_view",
+      "capability": "workflow:read",
+      "scope_args": [],
+      "description": "View one workflow definition.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "workflow_view_run",
+      "capability": "workflow:read",
+      "scope_args": [],
+      "description": "View one run: status, variables, log, snapshot.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

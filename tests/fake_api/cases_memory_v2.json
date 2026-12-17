@@ -1,0 +1,255 @@
+{
+  "cases": [
+    {
+      "id": "ranked-paraphrase-search",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "session_id": "s1",
+              "source": "user_statement",
+              "tags": "architecture plugin",
+              "text": "yen 要求新增能力必須可插拔，不寫死進核心"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "mem-"
+          },
+          "save": {
+            "m1": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "session_id": "s1",
+              "source": "user_statement",
+              "tags": "preference drink",
+              "text": "yen 喝奶茶半糖少冰"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "mem-"
+          },
+          "save": {
+            "m2": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "session_id": "s2",
+              "source": "agent_note",
+              "tags": "travel",
+              "text": "京都旅行下個月出發，飯店已訂"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "mem-"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "limit": 3,
+              "queries": [
+                "底座選擇與外掛原則",
+                "plugin architecture"
+              ]
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "contains": "可插拔",
+            "json": {
+              "results.0.id": "$m1"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "limit": 3,
+              "query": "飲料甜度"
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "contains": "半糖",
+            "json": {
+              "results.0.id": "$m2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "supersede-and-provenance",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "session_id": "s1",
+              "source": "user_statement",
+              "text": "yen 喝奶茶半糖少冰"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "mem-"
+          },
+          "save": {
+            "old": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "session_id": "s3",
+              "source": "user_correction",
+              "supersedes": "$old",
+              "text": "yen 喝奶茶無糖少冰"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "supersedes"
+          },
+          "save": {
+            "new": "id"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "奶茶甜度",
+              "limit": 1
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "contains": "無糖",
+            "not_contains": [
+              "半糖"
+            ],
+            "json": {
+              "results.0.id": "$new"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "include_superseded": true,
+              "query": "奶茶"
+            },
+            "tool": "memory_search"
+          },
+          "expect": {
+            "contains": "superseded"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$new"
+            },
+            "tool": "memory_explain"
+          },
+          "expect": {
+            "contains": "user_correction",
+            "json": {
+              "provenance.replaces.0.id": "$old",
+              "provenance.session_id": "s3"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "$old"
+            },
+            "tool": "memory_explain"
+          },
+          "expect": {
+            "contains": "superseded",
+            "json": {
+              "status": "superseded",
+              "superseded_by": "$new"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "resident-context-and-extract",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "session_id": "s9",
+              "text": "今天天氣不錯。記住我以後都喝無糖。我們決定走路線 B。隨便聊聊而已"
+            },
+            "tool": "memory_extract"
+          },
+          "expect": {
+            "contains": "\"count\": 2"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "session_id": "s9",
+              "text": "記住我以後都喝無糖"
+            },
+            "tool": "memory_extract"
+          },
+          "expect": {
+            "contains": "\"count\": 0"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "salience": 5.0,
+              "source": "user_statement",
+              "text": "yen 使用繁體中文溝通"
+            },
+            "tool": "memory_save"
+          },
+          "expect": {
+            "contains": "mem-"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "limit": 2
+            },
+            "tool": "memory_context"
+          },
+          "expect": {
+            "contains": "繁體中文"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "limit": 2,
+              "query": "飲料偏好"
+            },
+            "tool": "memory_context"
+          },
+          "expect": {
+            "contains": "無糖"
+          }
+        }
+      ]
+    }
+  ],
+  "comment": "Memory three layers: ranked search, supersede chain, provenance, resident context, background extraction.",
+  "plugin": "plugins/state/plugin.py"
+}

@@ -1,0 +1,527 @@
+{
+  "comment": "Fake-API cases for plugins/chat. forget case needs the setup seed applied to $AGENT_STATE_DB (harness env AGENT_STATE_DB and AGENT_PLUGIN_STATE_DIR share one temp dir) before the suite runs.",
+  "plugin": "plugins/chat/plugin.py",
+  "setup": {
+    "sqlite": {
+      "db_env": "AGENT_STATE_DB",
+      "statements": [
+        "CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, text TEXT NOT NULL, tags TEXT DEFAULT '', created_at REAL NOT NULL)",
+        "INSERT INTO memories(text,tags,created_at) VALUES('forgetme canary alpha','test',1.0)",
+        "INSERT INTO memories(text,tags,created_at) VALUES('forgetme canary beta','test',2.0)",
+        "INSERT INTO memories(text,tags,created_at) VALUES('keep this memory','test',3.0)"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "chat-lifecycle",
+      "steps": [
+        {
+          "call": {
+            "tool": "chat_create",
+            "args": {
+              "name": "side chat",
+              "context_mode": "fresh"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "name": "side chat",
+              "status": "active",
+              "kind": "chat"
+            }
+          },
+          "save": {
+            "chat": "id"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_send_message",
+            "args": {
+              "chat_id": "$chat",
+              "message": "first message"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "sent",
+              "text": "first message"
+            }
+          },
+          "save": {
+            "msg1": "message_id"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_send_message",
+            "args": {
+              "chat_id": "$chat",
+              "message": "second message"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "sent"
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_read_messages",
+            "args": {
+              "chat_id": "$chat",
+              "offset": 1,
+              "limit": 1
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "second message",
+            "json": {
+              "total": 2,
+              "has_more": false
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_rename",
+            "args": {
+              "chat_id": "$chat",
+              "name": "renamed chat"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "name": "renamed chat"
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_archive",
+            "args": {
+              "chat_id": "$chat"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "archived",
+              "count": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_list",
+            "args": {
+              "include_archived": true
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "renamed chat"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_unarchive",
+            "args": {
+              "chat_id": "$chat"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "active",
+              "count": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_delete",
+            "args": {
+              "chat_id": "$chat"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "count": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_read_messages",
+            "args": {
+              "chat_id": "$chat"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "not found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "connection-lifecycle",
+      "steps": [
+        {
+          "call": {
+            "tool": "chat_configure_connection",
+            "args": {
+              "channel": "whatsapp",
+              "config": {
+                "account": "yen"
+              }
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "channel": "whatsapp",
+              "status": "connected",
+              "connected": true
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_connection_status",
+            "args": {
+              "channel": "whatsapp"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "yen",
+            "json": {
+              "status": "connected"
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_connection_status",
+            "args": {}
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "whatsapp"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_disconnect",
+            "args": {
+              "channel": "whatsapp"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "disconnected",
+              "connected": false
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_connection_status",
+            "args": {
+              "channel": "whatsapp"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "disconnected"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "company-decision-flow",
+      "steps": [
+        {
+          "call": {
+            "tool": "chat_create",
+            "args": {
+              "name": "Acme support",
+              "kind": "company"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "kind": "company",
+              "status": "active"
+            }
+          },
+          "save": {
+            "co": "id"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_send_message",
+            "args": {
+              "chat_id": "$co",
+              "message": "draft order request"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "pending"
+            }
+          },
+          "save": {
+            "pending1": "message_id"
+          }
+        },
+        {
+          "call": {
+            "tool": "company_authorize_message",
+            "args": {
+              "conversation_id": "$co",
+              "message_id": "$pending1",
+              "decision": "send",
+              "text": "final order request",
+              "reason": "approved"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "sent",
+              "decision": "send",
+              "text": "final order request"
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_send_message",
+            "args": {
+              "chat_id": "$co",
+              "message": "share private detail"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "pending"
+            }
+          },
+          "save": {
+            "pending2": "message_id"
+          }
+        },
+        {
+          "call": {
+            "tool": "company_authorize_message",
+            "args": {
+              "conversation_id": "$co",
+              "message_id": "$pending2",
+              "decision": "decline",
+              "reason": "too much"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "declined",
+              "decision": "decline"
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_read_messages",
+            "args": {
+              "chat_id": "$co"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "final order request",
+            "json": {
+              "total": 2
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "company_close",
+            "args": {
+              "chat_id": "$co"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "closed",
+              "closed": true
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_send_message",
+            "args": {
+              "chat_id": "$co",
+              "message": "after close"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "closed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "forget-plan-confirm",
+      "steps": [
+        {
+          "call": {
+            "tool": "forget_plan",
+            "args": {
+              "query": "forgetme canary"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "contains": "forgetme canary alpha",
+            "json": {
+              "status": "planned",
+              "count": 2,
+              "deleted": 0
+            }
+          },
+          "save": {
+            "plan": "plan_id"
+          }
+        },
+        {
+          "call": {
+            "tool": "forget_confirm",
+            "args": {
+              "plan_id": "$plan"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "confirmed",
+              "deleted": 2
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "forget_plan",
+            "args": {
+              "query": "forgetme canary"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "status": "planned",
+              "count": 0
+            }
+          }
+        },
+        {
+          "call": {
+            "tool": "forget_plan",
+            "args": {
+              "query": "keep this"
+            }
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "count": 1,
+              "deleted": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "error-handling",
+      "steps": [
+        {
+          "call": {
+            "tool": "unknown_tool_xyz",
+            "args": {}
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "unknown tool"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_read_messages",
+            "args": {
+              "chat_id": "chat-9999"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "not found"
+          }
+        },
+        {
+          "call": {
+            "tool": "company_authorize_message",
+            "args": {
+              "message_id": "msg-9999",
+              "decision": "bogus"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "decision"
+          }
+        },
+        {
+          "call": {
+            "tool": "forget_confirm",
+            "args": {
+              "plan_id": "plan-9999"
+            }
+          },
+          "expect": {
+            "is_error": true,
+            "contains": "not found"
+          }
+        },
+        {
+          "call": {
+            "tool": "chat_list",
+            "args": {}
+          },
+          "expect": {
+            "is_error": false
+          }
+        }
+      ]
+    }
+  ]
+}

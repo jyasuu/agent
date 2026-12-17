@@ -1,0 +1,624 @@
+{
+  "name": "state",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "memory_save",
+      "capability": "memory:write",
+      "scope_args": [],
+      "description": "Save a durable memory note with provenance (source, session_id) and optional supersedes id of the claim it replaces. Returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "supersedes": {
+            "type": "string"
+          },
+          "salience": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "memory_search",
+      "capability": "memory:read",
+      "scope_args": [],
+      "description": "Ranked memory search (BM25 over words and CJK bigrams). Accepts query or queries (multiple phrasings, merged by best score). Superseded claims are hidden unless include_superseded. Returns results with score and status.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "min_score": {
+            "type": "number"
+          },
+          "include_superseded": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "memory_context",
+      "capability": "memory:read",
+      "scope_args": [],
+      "description": "Resident-memory block for session start: most salient active memories, optionally ranked by query. Inject the returned text into context.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "memory_extract",
+      "capability": "memory:write",
+      "scope_args": [],
+      "description": "Background extraction: scan conversation text for durable facts (preferences, decisions, constraints) and save them with source=background_extract. Returns saved ids.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "memory_get",
+      "capability": "memory:read",
+      "scope_args": [],
+      "description": "Read one memory by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "memory_forget",
+      "capability": "memory:write",
+      "scope_args": [],
+      "description": "Delete a memory by id, or all memories matching a query.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "todo_write",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Replace the working todo list. Items: {text, status} with status pending|in_progress|blocked|completed.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "todos"
+        ]
+      }
+    },
+    {
+      "name": "todo_list",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "Read the current todo list.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "tracking_create",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Create a tracked item (reservation, delivery, project). Returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "tracking_list",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "List tracked items, optionally by status (active|completed).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "tracking_get",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "Read one tracked item with its entries.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "tracking_update",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Update a tracked item's title or description.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "tracking_create_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Log a progress entry on a tracked item.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "tracking_set_status",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Set a tracked item active or completed, with a reason.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "goal_create",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Create a durable goal. Returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "goal_list",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "List goals, optionally by status (active|completed).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "goal_get",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "Read one goal with its entries.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "goal_update",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Update a goal's title or description.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "goal_create_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Log a progress entry on a goal.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "goal_set_status",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Set a goal active or completed, with a reason.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "memory_explain",
+      "capability": "memory:read",
+      "scope_args": [],
+      "description": "Explain a memory's provenance: when saved, tags, source.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "tracking_search",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "Search tracked items by keywords in title/description.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "tracking_delete",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Delete a tracked item and its entries.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "tracking_update_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Edit one entry on a tracked item by entry id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "tracking_delete_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Delete one entry from a tracked item by entry id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id"
+        ]
+      }
+    },
+    {
+      "name": "goal_search",
+      "capability": "state:read",
+      "scope_args": [],
+      "description": "Search goals by keywords in title/description.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "goal_delete",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Delete a goal and its entries.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "goal_update_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Edit one entry on a goal by entry id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "goal_delete_entry",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Delete one entry from a goal by entry id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id"
+        ]
+      }
+    },
+    {
+      "name": "goal_create_briefing",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Create a briefing record for a goal. Returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "goal_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal_id",
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "goal_delete_briefing",
+      "capability": "state:write",
+      "scope_args": [],
+      "description": "Delete a goal briefing by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "briefing_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "briefing_id"
+        ]
+      }
+    }
+  ]
+}

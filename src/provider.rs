@@ -74,6 +74,41 @@ impl ScriptedProvider {
         }
     }
 
+    /// Loads a fixed script from the JSON file named by model.script_file.
+    /// Each entry is {"text": ...}, {"tool": name, "input": {...}} (id
+    /// optional), or {"content": [blocks]} in the Block wire format.
+    pub fn from_file(cfg: &ModelConfig) -> Result<Self> {
+        let path = cfg.script_file.as_deref()
+            .ok_or_else(|| anyhow!("provider \"scripted\" needs model.script_file"))?;
+        let raw = std::fs::read_to_string(path)
+            .with_context(|| format!("reading script file {path}"))?;
+        let entries: Vec<Value> = serde_json::from_str(&raw)
+            .with_context(|| format!("parsing script file {path}"))?;
+        let mut script = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let content = if let Some(blocks) = entry.get("content") {
+                serde_json::from_value(blocks.clone())
+                    .with_context(|| format!("script entry {i}: bad content blocks"))?
+            } else if let Some(text) = entry.get("text").and_then(Value::as_str) {
+                vec![Block::Text { text: text.to_string() }]
+            } else if let Some(tool) = entry.get("tool").and_then(Value::as_str) {
+                vec![Block::ToolUse {
+                    id: entry.get("id").and_then(Value::as_str)
+                        .map(str::to_string).unwrap_or_else(|| format!("call-{}", i + 1)),
+                    name: tool.to_string(),
+                    input: entry.get("input").cloned().unwrap_or_else(|| json!({})),
+                }]
+            } else {
+                bail!("script entry {i}: needs text, tool, or content");
+            };
+            script.push(ModelResponse {
+                content,
+                usage: Usage { input_tokens: 10, output_tokens: 5 },
+            });
+        }
+        Ok(Self::new(script))
+    }
+
     /// Repeats one response forever (with fresh tool-call ids). Used to test budgets.
     pub fn repeating(resp: ModelResponse) -> Self {
         Self {
@@ -194,7 +229,8 @@ pub fn from_config(cfg: &ModelConfig, tmp_dir: &Path) -> Result<Box<dyn ModelPro
     match cfg.provider.as_str() {
         "anthropic" => Ok(Box::new(AnthropicProvider::from_env(cfg, tmp_dir)?)),
         "openai" | "openai-compatible" | "openai_compatible" => Ok(Box::new(OpenAiProvider::from_env(cfg, tmp_dir)?)),
-        other => bail!("unknown model provider '{other}' (use \"anthropic\" or \"openai\")"),
+        "scripted" => Ok(Box::new(ScriptedProvider::from_file(cfg)?)),
+        other => bail!("unknown model provider '{other}' (use \"anthropic\", \"openai\" or \"scripted\")"),
     }
 }
 

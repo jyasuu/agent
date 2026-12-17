@@ -1,0 +1,350 @@
+{
+  "cases": [
+    {
+      "id": "map-known-and-unknown",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "query": "Taipei 101"
+            },
+            "tool": "map_geocode"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "latitude": 25.033964,
+              "longitude": 121.564468,
+              "matched": true,
+              "name": "Taipei 101",
+              "provider": "fake"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "Nowhere Imaginary Falls"
+            },
+            "tool": "map_geocode"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "matched": false,
+              "provider": "fake",
+              "source": "fake"
+            }
+          },
+          "save": {
+            "lat": "latitude"
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "query": "Nowhere Imaginary Falls"
+            },
+            "tool": "map_geocode"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "provider": "fake",
+              "source": "fake",
+              "matched": false
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "latitude": 25.033964,
+              "longitude": 121.564468
+            },
+            "tool": "map_reverse_geocode"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "matched": true,
+              "name": "Taipei 101",
+              "provider": "fake"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "latitude": 0.0,
+              "longitude": 0.0
+            },
+            "tool": "map_reverse_geocode"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "matched": false,
+              "provider": "fake",
+              "source": "fake"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "destination": "Taipei 101",
+              "mode": "transit",
+              "origin": "Taipei Station"
+            },
+            "tool": "map_navigation"
+          },
+          "expect": {
+            "contains": "Arrive at Taipei 101",
+            "is_error": false,
+            "json": {
+              "mode": "transit",
+              "provider": "fake"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "media-writes-files",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "prompt": "a cup of bubble tea"
+            },
+            "tool": "media_generate_icon"
+          },
+          "expect": {
+            "contains": ".svg",
+            "is_error": false,
+            "json": {
+              "format": "svg",
+              "height": 512,
+              "kind": "icon",
+              "provider": "fake",
+              "width": 512
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "prompt": "Kyoto street at dusk",
+              "size": "800x600"
+            },
+            "tool": "media_image_gen"
+          },
+          "expect": {
+            "contains": ".svg",
+            "is_error": false,
+            "json": {
+              "format": "svg",
+              "height": 600,
+              "kind": "image",
+              "provider": "fake",
+              "width": 800
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "duration_secs": 8,
+              "prompt": "waves on a beach"
+            },
+            "tool": "media_generate_video"
+          },
+          "expect": {
+            "contains": ".placeholder.mp4",
+            "is_error": false,
+            "json": {
+              "duration_secs": 8.0,
+              "format": "placeholder",
+              "kind": "video",
+              "provider": "fake"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ads-resolve",
+      "steps": [
+        {
+          "call": {
+            "args": {
+              "entities": [
+                "Spring Campaign",
+                "Main Ad Account"
+              ]
+            },
+            "tool": "ads_resolve_entities"
+          },
+          "expect": {
+            "contains": "fake-campaign-",
+            "is_error": false,
+            "json": {
+              "provider": "fake",
+              "source": "fake"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "device-lifecycle",
+      "steps": [
+        {
+          "call": {
+            "args": {},
+            "tool": "device_list"
+          },
+          "expect": {
+            "contains": "fake-phone-1",
+            "is_error": false,
+            "json": {
+              "provider": "fake"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "fake-phone-1"
+            },
+            "tool": "device_describe"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "id": "fake-phone-1",
+              "paired": true,
+              "provider": "fake",
+              "type": "phone"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "args": {
+                "day": "today"
+              },
+              "command": "calendar",
+              "id": "fake-phone-1"
+            },
+            "tool": "device_invoke"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "command": "calendar",
+              "ok": true,
+              "provider": "fake"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "fake-phone-1"
+            },
+            "tool": "device_unpair"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "provider": "fake",
+              "remaining": 1,
+              "unpaired": "fake-phone-1"
+            }
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "id": "fake-phone-1"
+            },
+            "tool": "device_describe"
+          },
+          "expect": {
+            "contains": "not found",
+            "is_error": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "adapters-errors",
+      "steps": [
+        {
+          "call": {
+            "args": {},
+            "tool": "unknown_tool_xyz"
+          },
+          "expect": {
+            "contains": "unknown tool",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "map_geocode"
+          },
+          "expect": {
+            "contains": "needs query",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "destination": "Taipei Station",
+              "mode": "teleport",
+              "origin": "Taipei 101"
+            },
+            "tool": "map_navigation"
+          },
+          "expect": {
+            "contains": "mode must be",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {
+              "command": "calendar",
+              "id": "fake-laptop-1"
+            },
+            "tool": "device_invoke"
+          },
+          "expect": {
+            "contains": "does not support",
+            "is_error": true
+          }
+        },
+        {
+          "call": {
+            "args": {},
+            "tool": "device_list"
+          },
+          "expect": {
+            "is_error": false,
+            "json": {
+              "provider": "fake"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "comment": "Fake-API cases for the adapters plugin: deterministic fake provider, fixed inputs and expected outputs. Every response must carry provider=fake. $var substitutes a value saved from an earlier step.",
+  "plugin": "plugins/adapters/plugin.py"
+}

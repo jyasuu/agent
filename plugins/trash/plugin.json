@@ -1,0 +1,54 @@
+{
+  "name": "trash",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "trash_put",
+      "capability": "trash:write",
+      "scope_args": [
+        "path"
+      ],
+      "description": "Move a file or directory into the trash. Returns its trash id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "trash_list",
+      "capability": "trash:read",
+      "scope_args": [],
+      "description": "List trashed entries with original paths.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "trash_restore",
+      "capability": "trash:write",
+      "scope_args": [],
+      "description": "Restore a trashed entry to its original path. Errors if that path exists again.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

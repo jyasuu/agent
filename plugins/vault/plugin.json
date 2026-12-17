@@ -1,0 +1,237 @@
+{
+  "name": "vault",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "credentials_list",
+      "capability": "credentials:read",
+      "scope_args": [],
+      "description": "List saved logins/API credentials as metadata only. Never returns secret values.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "credentials_request_api_access",
+      "capability": "credentials:write",
+      "scope_args": [],
+      "description": "Open a secure card for the owner to enter an API key for a service. Returns a pending request id; the key never passes through the model.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "credentials_request_login",
+      "capability": "credentials:write",
+      "scope_args": [],
+      "description": "Open a secure card for the owner to enter a website login. Returns a pending request id; the password never passes through the model.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "username_hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "credentials_request_new_password",
+      "capability": "credentials:write",
+      "scope_args": [],
+      "description": "Open a secure card for the owner to set a new password for a service. Returns a pending request id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "traveler_list",
+      "capability": "traveler:read",
+      "scope_args": [],
+      "description": "List saved travelers: name, relationship, and which detail fields are present. Never returns the detail values.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "traveler_request",
+      "capability": "traveler:write",
+      "scope_args": [],
+      "description": "Open a secure traveler-details card (new traveler, or fields a booking needs). Returns a pending request id; sensitive values are entered on the card, never in chat.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "traveler_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "relationship": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prefill": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ]
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "onboarding_create_name_widget",
+      "capability": "onboarding:write",
+      "scope_args": [],
+      "description": "Create the assistant-name picker widget spec with options for the owner to choose from.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "onboarding_update_identity",
+      "capability": "onboarding:write",
+      "scope_args": [],
+      "description": "Save the assistant name the owner chose.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "proactivity_settings",
+      "capability": "proactivity:write",
+      "scope_args": [],
+      "description": "Read or update proactive-work settings: off, paused_until, preferences, looks, after_conversations, permit, revoke. No arguments reads current settings.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "off": {
+            "type": "boolean"
+          },
+          "paused_until": {
+            "type": "string"
+          },
+          "preferences": {
+            "type": "string"
+          },
+          "looks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "after_conversations": {
+            "type": "string"
+          },
+          "permit": {
+            "type": "object",
+            "properties": {
+              "permission": {
+                "type": "string"
+              },
+              "message_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "permission"
+            ]
+          },
+          "revoke": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

@@ -202,6 +202,11 @@ pub struct ModelConfig {
     /// spending caps are only as accurate as these numbers. Use 0 for a local model.
     pub price_in_per_mtok: f64,
     pub price_out_per_mtok: f64,
+    /// For provider "scripted": path to a JSON file with a list of fixed model
+    /// responses ({"text": ...} or {"tool": name, "input": {...}} or
+    /// {"content": [blocks]}). Lets the binary run sessions with no live model,
+    /// for wiring tests and demos.
+    pub script_file: Option<String>,
 }
 
 impl Default for ModelConfig {
@@ -215,6 +220,7 @@ impl Default for ModelConfig {
             max_tokens_param: "max_tokens".into(),
             price_in_per_mtok: 3.0,
             price_out_per_mtok: 15.0,
+            script_file: None,
         }
     }
 }

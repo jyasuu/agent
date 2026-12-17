@@ -1,0 +1,454 @@
+{
+  "name": "ops",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "cron_add",
+      "capability": "cron:write",
+      "scope_args": [],
+      "description": "Add a scheduled job. schedule is a 5-field cron expression (UTC). Returns the job with next_run_at.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schedule",
+          "task"
+        ]
+      }
+    },
+    {
+      "name": "cron_list",
+      "capability": "cron:read",
+      "scope_args": [],
+      "description": "List scheduled jobs.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "cron_view",
+      "capability": "cron:read",
+      "scope_args": [],
+      "description": "View one scheduled job by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "cron_update",
+      "capability": "cron:write",
+      "scope_args": [],
+      "description": "Update a job's name, schedule, task or enabled flag.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "cron_remove",
+      "capability": "cron:write",
+      "scope_args": [],
+      "description": "Remove a scheduled job.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "cron_run",
+      "capability": "cron:write",
+      "scope_args": [],
+      "description": "Trigger a job now (simulated) and record the run.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "cron_runs",
+      "capability": "cron:read",
+      "scope_args": [],
+      "description": "List recorded runs, optionally for one job id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "cron_status",
+      "capability": "cron:read",
+      "scope_args": [],
+      "description": "Status of one job (next/last run) or a summary of all jobs.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "cron_stop",
+      "capability": "cron:write",
+      "scope_args": [],
+      "description": "Stop (disable) a scheduled job without removing it.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_add",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Add a hook: event (tool.before/tool.after/event), optional match {tool, contains}, action allow|deny, reason.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "match": {
+            "type": "object"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      }
+    },
+    {
+      "name": "hooks_list",
+      "capability": "hooks:read",
+      "scope_args": [],
+      "description": "List hooks.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "hooks_view",
+      "capability": "hooks:read",
+      "scope_args": [],
+      "description": "View one hook by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_update",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Update a hook's name, event, match, action, reason or enabled flag.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "match": {
+            "type": "object"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_remove",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Remove a hook.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_enable",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Enable a hook.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_disable",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Disable a hook.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_dry_run",
+      "capability": "hooks:read",
+      "scope_args": [],
+      "description": "Simulate a hook verdict for a fixed input without enforcing it; recorded as a dry-run log.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_run",
+      "capability": "hooks:write",
+      "scope_args": [],
+      "description": "Run a hook against a fixed input, return the verdict and record it in the logs.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "hooks_logs",
+      "capability": "hooks:read",
+      "scope_args": [],
+      "description": "List hook verdict logs, optionally for one hook id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "permissions_list_active",
+      "capability": "permissions:read",
+      "scope_args": [],
+      "description": "List active permission grants.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "permissions_list_pending",
+      "capability": "permissions:read",
+      "scope_args": [],
+      "description": "List pending preapproval requests.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "permissions_history",
+      "capability": "permissions:read",
+      "scope_args": [],
+      "description": "List permission decision history.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "permissions_preapprove",
+      "capability": "permissions:write",
+      "scope_args": [],
+      "description": "Create a preapproval request (connector/tool/capability, scope). With decision=approved|denied it transitions immediately; with id+decision it decides an existing pending request. Approved requests become active grants.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "tool_search_load_tool_namespace",
+      "capability": "tools:read",
+      "scope_args": [],
+      "description": "Deferred-load a tool namespace: scans plugins/*/plugin.json and returns that namespace's tool definitions.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array"
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

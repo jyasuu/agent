@@ -1,0 +1,96 @@
+{
+  "name": "idea",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "idea_create_idea_widget",
+      "capability": "idea:read",
+      "scope_args": [],
+      "description": "Return an embed spec presenting an existing idea by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "idea_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "idea_id"
+        ]
+      }
+    },
+    {
+      "name": "idea_get",
+      "capability": "idea:read",
+      "scope_args": [],
+      "description": "Read one saved or starter idea in full by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "idea_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "idea_id"
+        ]
+      }
+    },
+    {
+      "name": "idea_list",
+      "capability": "idea:read",
+      "scope_args": [],
+      "description": "List saved ideas the user acted on, optionally by domain/status.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "idea_list_starters",
+      "capability": "idea:read",
+      "scope_args": [],
+      "description": "List the curated onboarding starter ideas in order.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "idea_search",
+      "capability": "idea:read",
+      "scope_args": [],
+      "description": "Search saved ideas and the starter catalog by keywords.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  ]
+}

@@ -26,6 +26,29 @@ pub fn available() -> bool {
     find_bwrap(&SandboxConfig::default()).is_ok()
 }
 
+/// Some hosts (nested containers, restricted VMs) forbid mounting a fresh
+/// /proc inside a user namespace. Probe once; when the mount is refused,
+/// fall back to an empty tmpfs /proc, which hides even more.
+fn proc_mountable(bwrap: &str) -> bool {
+    use std::sync::OnceLock;
+    static OK: OnceLock<bool> = OnceLock::new();
+    *OK.get_or_init(|| {
+        std::process::Command::new(bwrap)
+            .args([
+                "--unshare-all", "--ro-bind", "/usr", "/usr",
+                "--symlink", "usr/bin", "/bin",
+                "--symlink", "usr/lib", "/lib",
+                "--symlink", "usr/lib64", "/lib64",
+                "--proc", "/proc", "--", "/bin/true",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    })
+}
+
 /// The program and arguments that run `command args` inside the sandbox.
 pub fn wrap(sb: &SandboxConfig, workspace: &Path, command: &str, args: &[String]) -> Result<(String, Vec<String>)> {
     let bwrap = find_bwrap(sb).map_err(|e| anyhow::anyhow!("sandbox required but unavailable, so the plugin was not started: {e}"))?;
@@ -44,7 +67,12 @@ pub fn wrap(sb: &SandboxConfig, workspace: &Path, command: &str, args: &[String]
         a.extend(["--symlink".into(), target.into(), link.into()]);
     }
     a.extend(["--ro-bind-try".into(), "/etc/ld.so.cache".into(), "/etc/ld.so.cache".into()]);
-    a.extend(["--proc".into(), "/proc".into(), "--dev".into(), "/dev".into(), "--tmpfs".into(), "/tmp".into()]);
+    if proc_mountable(&bwrap) {
+        a.extend(["--proc".into(), "/proc".into()]);
+    } else {
+        a.extend(["--tmpfs".into(), "/proc".into()]);
+    }
+    a.extend(["--dev".into(), "/dev".into(), "--tmpfs".into(), "/tmp".into()]);
     a.extend([if sb.workspace_readonly { "--ro-bind" } else { "--bind" }.into(), ws.clone(), ws.clone()]);
     // Hidden paths come right after the workspace, so they cover a home directory that sits inside
     // it. Only the paths the owner (or the core) lists below are made visible again.

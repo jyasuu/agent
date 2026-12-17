@@ -1,0 +1,228 @@
+{
+  "name": "feed",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "feed_inspect_logs",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "Inspect recent feed generation/activity logs.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "feed_prompt_get",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "Get the current feed prompt and whether it is the default.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "feed_prompt_reset",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Reset the feed prompt to the default.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "feed_prompt_update",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Replace the feed prompt.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    {
+      "name": "feed_regenerate",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Regenerate feed units from the current prompt. Optional count and topic.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "feed_search",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "Search published feed units by keywords.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "feed_status",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "Feed status: unit count, prompt state, generation count.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "feed_unit_create",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Create a feed unit. Returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "feed_unit_delete",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Delete a feed unit by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "feed_unit_get",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "Read one feed unit by id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "feed_unit_list",
+      "capability": "feed:read",
+      "scope_args": [],
+      "description": "List feed units in display order.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "feed_unit_reorder",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Reorder feed units by giving ids in the new display order.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      }
+    },
+    {
+      "name": "feed_unit_update",
+      "capability": "feed:write",
+      "scope_args": [],
+      "description": "Update a feed unit's title, body, or tags.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

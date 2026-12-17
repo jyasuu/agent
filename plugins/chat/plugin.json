@@ -1,0 +1,378 @@
+{
+  "name": "chat",
+  "runtime": "python3",
+  "entry": "plugin.py",
+  "tools": [
+    {
+      "name": "chat_create",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Create a chat. kind is 'chat' (default) or 'company' (decision-gated). Optional name/title, context_mode, and an initial message. Returns the chat id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "context_mode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_list",
+      "capability": "chat:read",
+      "scope_args": [],
+      "description": "List chats. Archived chats are excluded unless include_archived is true; closed chats are excluded unless include_closed is true.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "include_archived": {
+            "type": "boolean"
+          },
+          "include_closed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_send_message",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Append a message to a chat and return its message id. On a company chat the message is stored pending a decision instead of being sent.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_read_messages",
+      "capability": "chat:read",
+      "scope_args": [],
+      "description": "Read a chat's messages in order, paged with offset/limit (or before/after message id).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_rename",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Rename a chat.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_archive",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Archive one chat (chat_id) or several (chat_ids). History is kept.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "chat_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_unarchive",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Restore archived chats to the active list.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "chat_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_delete",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Permanently delete chats and their messages.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "chat_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_configure_connection",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Save a messaging connection's configuration (channel/provider name plus a config object). Marks it connected unless enabled is false.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "config": {
+            "type": "object"
+          },
+          "settings": {
+            "type": "object"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_connection_status",
+      "capability": "chat:read",
+      "scope_args": [],
+      "description": "Report one connection's status, or all connections when no channel is named.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "chat_disconnect",
+      "capability": "chat:write",
+      "scope_args": [],
+      "description": "Disconnect a messaging connection; its saved configuration is kept.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "company_authorize_message",
+      "capability": "company:write",
+      "scope_args": [],
+      "description": "Decide a pending company message: decision 'send' delivers it (optional replacement text), 'decline' leaves it unsent. Identified by message_id, optionally scoped by conversation_id/chat_id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "chat_id": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "authorized_by": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "company_close",
+      "capability": "company:write",
+      "scope_args": [],
+      "description": "End a company conversation. Pending messages stay unsent; this does not cancel any order or booking already made.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "chat_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "forget_plan",
+      "capability": "memory:write",
+      "scope_args": [],
+      "description": "Scan saved memories for a query and record a deletion plan. Nothing is deleted yet; returns the plan id and matching memories.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "forget_confirm",
+      "capability": "memory:write",
+      "scope_args": [],
+      "description": "Execute a forget plan by plan id: deletes exactly the memories the plan matched and returns the deleted count.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}
