@@ -12,6 +12,9 @@
 //! between composer and session list (j/k or arrows move, Enter selects).
 //! PgUp/PgDn scroll the transcript, End jumps back to live tail.
 //! y/n answers an approval modal. Ctrl-C or Esc (in list focus) quits.
+//! Typing `/` in the composer opens a command palette: it filters as you
+//! type, Up/Down pick, Tab completes, Enter runs the highlighted command,
+//! Esc dismisses it.
 //!
 //! Usage: agent-tui [--home DIR]
 
@@ -170,6 +173,12 @@ struct App {
     scroll: u16,
     follow: bool,
     input: String,
+    palette_sel: usize,
+    palette_dismissed: bool,
+    show_help: bool,
+    /// Session whose transcript view /clear blanked; refresh must not
+    /// immediately reload it (auto-select + poll made /clear a no-op).
+    cleared_sid: Option<i64>,
     focus: Focus,
     status: String,
     running: bool,
@@ -200,6 +209,10 @@ impl App {
 
     fn refresh_transcript(&mut self) {
         let Some(sid) = self.selected else { return };
+        if self.cleared_sid == Some(sid) {
+            self.transcript.clear();
+            return;
+        }
         let Ok(log) = self.store.load_log(sid) else { return };
         let key = (Some(sid), log.len());
         if key == self.transcript_key {
@@ -235,6 +248,7 @@ impl App {
         while let Ok(msg) = self.msg_rx.try_recv() {
             match msg {
                 WorkerMsg::Started(sid) => {
+                    self.cleared_sid = None;
                     self.selected = Some(sid);
                     self.status = format!("session {sid} running…");
                 }
@@ -253,6 +267,90 @@ impl App {
                 self.approval = Some(ask);
             }
         }
+    }
+}
+
+/// Slash commands offered by the composer palette: (name, description).
+const COMMANDS: &[(&str, &str)] = &[
+    ("help", "show commands and keys"),
+    ("model", "show provider and model"),
+    ("sessions", "focus the session list (j/k to move)"),
+    ("tail", "jump transcript to live tail"),
+    ("clear", "clear composer and transcript view"),
+    ("quit", "exit the TUI"),
+];
+
+/// Commands matching the composer input, when it is a bare `/prefix`
+/// (no space yet). Empty when the palette should not show.
+fn palette_matches(input: &str) -> Vec<&'static (&'static str, &'static str)> {
+    let Some(prefix) = input.strip_prefix('/') else { return Vec::new() };
+    if prefix.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    let prefix = prefix.to_ascii_lowercase();
+    COMMANDS.iter().filter(|(name, _)| name.starts_with(&prefix)).collect()
+}
+
+/// What Enter in the composer should do with the current input.
+/// A known `/name` (args ignored) runs the command; an unknown bare
+/// `/token` is reported but kept for editing; anything else -- including
+/// slash-leading tasks like `/etc/hosts 裡有什麼` -- submits as a task.
+#[derive(Debug, PartialEq)]
+enum EnterAction {
+    Run(&'static str),
+    Unknown(String),
+    Submit,
+}
+
+fn enter_action(input: &str) -> EnterAction {
+    let Some(rest) = input.trim().strip_prefix('/') else { return EnterAction::Submit };
+    let mut parts = rest.split_whitespace();
+    let name = parts.next().unwrap_or("").to_ascii_lowercase();
+    if let Some((known, _)) = COMMANDS.iter().find(|(n, _)| *n == name) {
+        return EnterAction::Run(known);
+    }
+    if parts.next().is_some() {
+        return EnterAction::Submit;
+    }
+    EnterAction::Unknown(name)
+}
+
+impl App {
+    fn palette_open(&self) -> bool {
+        self.focus == Focus::Composer && !self.palette_dismissed && !palette_matches(&self.input).is_empty()
+    }
+
+    /// Runs a slash command by name. Returns true when the TUI should exit.
+    fn run_command(&mut self, name: &str) -> bool {
+        if !COMMANDS.iter().any(|(n, _)| *n == name) {
+            self.status = format!("unknown command /{name} (try /help)");
+            return false;
+        }
+        self.input.clear();
+        self.palette_sel = 0;
+        self.palette_dismissed = false;
+        match name {
+            "help" => self.show_help = true,
+            "model" => {
+                self.status = format!("{} · {}", self.cfg.model.provider, self.cfg.model.model);
+            }
+            "sessions" => self.focus = Focus::Sessions,
+            "tail" => {
+                self.cleared_sid = None;
+                self.follow = true;
+                self.scroll = self.transcript.len().min(u16::MAX as usize) as u16;
+            }
+            "clear" => {
+                self.cleared_sid = self.selected;
+                self.transcript.clear();
+                self.scroll = 0;
+                self.follow = false;
+                self.status = "view cleared".into();
+            }
+            "quit" => return true,
+            _ => unreachable!("known command checked above"),
+        }
+        false
     }
 }
 
@@ -473,7 +571,7 @@ fn draw(f: &mut Frame, app: &mut App) {
         .scroll((composer_scroll.min(u16::MAX as usize) as u16, 0));
     f.render_widget(composer, rows[2]);
 
-    let help = "Tab focus · j/k sessions · PgUp/PgDn scroll · End tail · Ctrl-C quit";
+    let help = "/ commands · Tab focus · j/k sessions · PgUp/PgDn scroll · End tail · Ctrl-C quit";
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(format!(" {}  ", app.status), Style::default().fg(Color::Yellow)),
@@ -481,6 +579,68 @@ fn draw(f: &mut Frame, app: &mut App) {
         ])),
         rows[3],
     );
+
+    if app.palette_open() {
+        let matches = palette_matches(&app.input);
+        let sel = app.palette_sel.min(matches.len() - 1);
+        let height = (matches.len() as u16 + 2).min(rows[2].y);
+        if height >= 3 {
+            let area = Rect {
+                x: rows[2].x,
+                y: rows[2].y - height,
+                width: 52.min(rows[2].width),
+                height,
+            };
+            let items: Vec<ListItem> = matches
+                .iter()
+                .map(|(name, desc)| {
+                    ListItem::new(Line::from(vec![
+                        Span::styled(format!("/{name}"), Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(format!("  {desc}"), Style::default().fg(Color::Gray)),
+                    ]))
+                })
+                .collect();
+            let mut state = ListState::default();
+            state.select(Some(sel));
+            f.render_widget(Clear, area);
+            f.render_stateful_widget(
+                List::new(items)
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title(" commands · up/down pick · Tab complete · Enter run ")
+                            .border_style(Style::default().fg(Color::Cyan)),
+                    )
+                    .highlight_style(Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                area,
+                &mut state,
+            );
+        }
+    }
+
+    if app.show_help {
+        let area = centered(f.area(), 60, 50);
+        let mut body = vec![Line::from(Span::styled(
+            "commands",
+            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ))];
+        for (name, desc) in COMMANDS {
+            body.push(Line::from(vec![
+                Span::styled(format!("/{name}"), Style::default().add_modifier(Modifier::BOLD)),
+                Span::styled(format!("  {desc}"), Style::default().fg(Color::Gray)),
+            ]));
+        }
+        body.push(Line::from(""));
+        body.push(Line::from("Tab focus · j/k sessions · PgUp/PgDn scroll · End tail"));
+        body.push(Line::from("y/n approval · Ctrl-C quit · any key closes this help"));
+        f.render_widget(Clear, area);
+        f.render_widget(
+            Paragraph::new(body)
+                .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::Cyan)))
+                .wrap(Wrap { trim: false }),
+            area,
+        );
+    }
 
     if let Some(ask) = &app.approval {
         let area = centered(f.area(), 70, 40);
@@ -566,6 +726,10 @@ fn main() -> Result<()> {
         scroll: 0,
         follow: true,
         input: String::new(),
+        palette_sel: 0,
+        palette_dismissed: false,
+        show_help: false,
+        cleared_sid: None,
         focus: Focus::Composer,
         status: "ready".into(),
         running: false,
@@ -623,6 +787,40 @@ fn event_loop(
             }
             continue;
         }
+        if app.show_help {
+            app.show_help = false;
+            continue;
+        }
+        if app.palette_open() {
+            let matches = palette_matches(&app.input);
+            match key.code {
+                KeyCode::Up => {
+                    app.palette_sel = app.palette_sel.saturating_sub(1);
+                    continue;
+                }
+                KeyCode::Down => {
+                    app.palette_sel = (app.palette_sel + 1).min(matches.len() - 1);
+                    continue;
+                }
+                KeyCode::Tab => {
+                    let name = matches[app.palette_sel.min(matches.len() - 1)].0;
+                    app.input = format!("/{name}");
+                    continue;
+                }
+                KeyCode::Enter => {
+                    let name = matches[app.palette_sel.min(matches.len() - 1)].0;
+                    if app.run_command(name) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                KeyCode::Esc => {
+                    app.palette_dismissed = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         match key.code {
             KeyCode::Tab => {
                 app.focus = if app.focus == Focus::Composer {
@@ -649,11 +847,27 @@ fn event_loop(
                 _ => {}
             },
             _ => match key.code {
-                KeyCode::Enter => app.submit(),
+                KeyCode::Enter => match enter_action(&app.input) {
+                    EnterAction::Run(name) => {
+                        if app.run_command(name) {
+                            return Ok(());
+                        }
+                    }
+                    EnterAction::Unknown(name) => {
+                        app.status = format!("unknown command /{name} (try /help)");
+                    }
+                    EnterAction::Submit => app.submit(),
+                },
                 KeyCode::Backspace => {
                     app.input.pop();
+                    app.palette_sel = 0;
+                    app.palette_dismissed = false;
                 }
-                KeyCode::Char(c) => app.input.push(c),
+                KeyCode::Char(c) => {
+                    app.input.push(c);
+                    app.palette_sel = 0;
+                    app.palette_dismissed = false;
+                }
                 _ => {}
             },
         }
@@ -669,6 +883,7 @@ fn move_selection(app: &mut App, delta: i64) {
         .and_then(|sid| app.sessions.iter().position(|r| r.id == sid))
         .unwrap_or(0) as i64;
     let next = (cur + delta).clamp(0, app.sessions.len() as i64 - 1) as usize;
+    app.cleared_sid = None;
     app.selected = Some(app.sessions[next].id);
     app.follow = true;
     app.scroll = app.transcript.len().min(u16::MAX as usize) as u16;
@@ -688,5 +903,27 @@ mod tests {
         assert_eq!(wrapped_rows(0, 20), 1);
         assert_eq!(wrapped_rows(100, 20), 5);
         assert_eq!(wrapped_rows(1, 0), 1);
+    }
+
+    #[test]
+    fn palette_matches_prefix_only() {
+        assert_eq!(palette_matches("/").len(), COMMANDS.len());
+        let names: Vec<_> = palette_matches("/c").iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, vec!["clear"]);
+        assert!(palette_matches("/help now").is_empty());
+        assert!(palette_matches("hello").is_empty());
+        assert!(palette_matches("/zzz").is_empty());
+        assert_eq!(palette_matches("/C").len(), 1);
+    }
+
+    #[test]
+    fn enter_action_commands_vs_slash_tasks() {
+        assert_eq!(enter_action("/clear"), EnterAction::Run("clear"));
+        assert_eq!(enter_action("/HELP"), EnterAction::Run("help"));
+        assert_eq!(enter_action("/zzz"), EnterAction::Unknown("zzz".into()));
+        assert_eq!(enter_action("/"), EnterAction::Unknown("".into()));
+        // Slash-leading tasks with arguments are tasks, not commands.
+        assert_eq!(enter_action("/etc/hosts 裡有什麼"), EnterAction::Submit);
+        assert_eq!(enter_action("hello"), EnterAction::Submit);
     }
 }
