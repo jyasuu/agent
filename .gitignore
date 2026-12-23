@@ -5,3 +5,4 @@ agent-state/
 __pycache__/
 *.pyc
 .coverage*
+swarm-demo/

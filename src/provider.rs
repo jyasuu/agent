@@ -225,6 +225,58 @@ fn api_key(cfg: &ModelConfig, default_env: &str, required: bool) -> Result<Optio
 }
 
 /// Builds the provider named in the config.
+/// Expands ${ENV_VAR} references in a configured header value. An unset
+/// variable is an error, never an empty string: a silently missing auth
+/// header is worse than not starting.
+fn expand_env(value: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find('}').ok_or_else(|| anyhow!("unterminated ${{...}} in model.headers value"))?;
+        let name = &after[..end];
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            bail!("bad environment variable name in model.headers: {name:?}");
+        }
+        let v = std::env::var(name)
+            .map_err(|_| anyhow!("model.headers references ${{{name}}} but it is not set"))?;
+        out.push_str(&v);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// Validates and expands the owner's custom headers from the config.
+fn custom_headers(cfg: &ModelConfig) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for (name, value) in &cfg.headers {
+        if name.is_empty()
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
+        {
+            bail!("bad header name in model.headers: {name:?}");
+        }
+        let value = expand_env(value)?;
+        if value.contains(['\r', '\n']) {
+            bail!("header {name} value contains a newline");
+        }
+        out.push((name.clone(), value));
+    }
+    Ok(out)
+}
+
+/// Built-in headers plus the owner's custom ones; a custom header replaces
+/// a built-in of the same name (case-insensitive) instead of duplicating it.
+fn merge_headers(base: Vec<(String, String)>, custom: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = base
+        .into_iter()
+        .filter(|(k, _)| !custom.iter().any(|(ck, _)| ck.eq_ignore_ascii_case(k)))
+        .collect();
+    out.extend(custom.iter().cloned());
+    out
+}
+
 pub fn from_config(cfg: &ModelConfig, tmp_dir: &Path) -> Result<Box<dyn ModelProvider>> {
     match cfg.provider.as_str() {
         "anthropic" => Ok(Box::new(AnthropicProvider::from_env(cfg, tmp_dir)?)),
@@ -237,6 +289,7 @@ pub fn from_config(cfg: &ModelConfig, tmp_dir: &Path) -> Result<Box<dyn ModelPro
 /// The Anthropic Messages API, through curl so there is no HTTP dependency.
 pub struct AnthropicProvider {
     key: String,
+    headers: Vec<(String, String)>,
     model: String,
     max_tokens: u32,
     url: String,
@@ -249,6 +302,7 @@ impl AnthropicProvider {
         let base = cfg.base_url.clone().unwrap_or_else(|| "https://api.anthropic.com".into());
         Ok(Self {
             key,
+            headers: custom_headers(cfg)?,
             model: cfg.model.clone(),
             max_tokens: cfg.max_tokens,
             url: format!("{}/v1/messages", base.trim_end_matches('/')),
@@ -268,7 +322,13 @@ impl ModelProvider for AnthropicProvider {
         if !tools.is_empty() {
             body["tools"] = serde_json::to_value(tools)?;
         }
-        let headers = [("x-api-key".to_string(), self.key.clone()), ("anthropic-version".to_string(), "2023-06-01".to_string())];
+        let headers = merge_headers(
+            vec![
+                ("x-api-key".to_string(), self.key.clone()),
+                ("anthropic-version".to_string(), "2023-06-01".to_string()),
+            ],
+            &self.headers,
+        );
         let v = post_json(&self.url, &headers, &body, &self.tmp_dir, true)?;
         if v["type"] == "error" {
             bail!("model API error: {}", v["error"]["message"].as_str().unwrap_or("unknown"));
@@ -399,6 +459,7 @@ pub fn openai_parse(v: &Value) -> Result<ModelResponse> {
 /// Any server that speaks the OpenAI chat-completions API with function calling.
 pub struct OpenAiProvider {
     key: Option<String>,
+    headers: Vec<(String, String)>,
     model: String,
     max_tokens: u32,
     max_tokens_param: String,
@@ -414,6 +475,7 @@ impl OpenAiProvider {
         let base = cfg.base_url.clone().unwrap_or_else(|| "https://api.openai.com/v1".into());
         Ok(Self {
             key,
+            headers: custom_headers(cfg)?,
             model: cfg.model.clone(),
             max_tokens: cfg.max_tokens,
             max_tokens_param: if cfg.max_tokens_param.is_empty() { "max_tokens".into() } else { cfg.max_tokens_param.clone() },
@@ -426,8 +488,54 @@ impl OpenAiProvider {
 impl ModelProvider for OpenAiProvider {
     fn complete(&self, system: &str, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse> {
         let body = openai_request(&self.model, self.max_tokens, &self.max_tokens_param, system, messages, tools);
-        let headers: Vec<(String, String)> = self.key.iter().map(|k| ("Authorization".to_string(), format!("Bearer {k}"))).collect();
-        let v = post_json(&self.url, &headers, &body, &self.tmp_dir, self.key.is_some())?;
+        let base: Vec<(String, String)> =
+            self.key.iter().map(|k| ("Authorization".to_string(), format!("Bearer {k}"))).collect();
+        let headers = merge_headers(base, &self.headers);
+        let v = post_json(&self.url, &headers, &body, &self.tmp_dir, self.key.is_some() || !self.headers.is_empty())?;
         openai_parse(&v)
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn custom_header_replaces_builtin_case_insensitively() {
+        let base = vec![
+            ("Authorization".to_string(), "Bearer old".to_string()),
+            ("x-keep".to_string(), "1".to_string()),
+        ];
+        let custom = vec![
+            ("authorization".to_string(), "Basic new".to_string()),
+            ("x-tenant".to_string(), "acme".to_string()),
+        ];
+        let merged = merge_headers(base, &custom);
+        assert_eq!(
+            merged,
+            vec![
+                ("x-keep".to_string(), "1".to_string()),
+                ("authorization".to_string(), "Basic new".to_string()),
+                ("x-tenant".to_string(), "acme".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn env_reference_expands_and_unset_is_an_error() {
+        std::env::set_var("AGENT_TEST_HEADER_KEY", "s3cret");
+        assert_eq!(expand_env("Bearer ${AGENT_TEST_HEADER_KEY}").unwrap(), "Bearer s3cret");
+        assert!(expand_env("${AGENT_TEST_HEADER_UNSET_XYZ}").is_err());
+        assert!(expand_env("${UNTERMINATED").is_err());
+    }
+
+    #[test]
+    fn bad_header_name_and_newline_value_are_refused() {
+        let mut cfg = ModelConfig::default();
+        cfg.headers.insert("bad name".into(), "v".into());
+        assert!(custom_headers(&cfg).is_err());
+        cfg.headers.clear();
+        cfg.headers.insert("x-ok".into(), "a\r\nb".into());
+        assert!(custom_headers(&cfg).is_err());
     }
 }

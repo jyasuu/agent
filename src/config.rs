@@ -207,6 +207,14 @@ pub struct ModelConfig {
     /// {"content": [blocks]}). Lets the binary run sessions with no live model,
     /// for wiring tests and demos.
     pub script_file: Option<String>,
+    /// Extra HTTP headers sent with every model API request, e.g.
+    /// {"x-tenant": "acme", "api-key": "${GATEWAY_KEY}"}. A value may embed
+    /// ${ENV_VAR} references, expanded from the environment at startup, so
+    /// secrets stay out of the config file. A custom header replaces a
+    /// built-in one of the same name (case-insensitive), including
+    /// Authorization / x-api-key, for gateways that authenticate differently.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
 }
 
 impl Default for ModelConfig {
@@ -221,6 +229,7 @@ impl Default for ModelConfig {
             price_in_per_mtok: 3.0,
             price_out_per_mtok: 15.0,
             script_file: None,
+            headers: BTreeMap::new(),
         }
     }
 }
