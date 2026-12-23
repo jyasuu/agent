@@ -475,6 +475,10 @@ pub struct Runner<'a> {
     pub gate: &'a Gate,
     /// Set by the daemon on shutdown. The session pauses at its next step.
     pub shutdown: Option<&'a AtomicBool>,
+    /// Optional sink for streamed assistant text: (session id, delta).
+    /// The TUI uses it to show tokens as they arrive; other front ends
+    /// leave it None and get the same final response either way.
+    pub stream_sink: Option<&'a (dyn Fn(i64, &str) + Send + Sync)>,
 }
 
 impl<'a> Runner<'a> {
@@ -671,7 +675,11 @@ impl<'a> Runner<'a> {
             }
 
             let messages = build_messages(&entries);
-            let resp = match self.provider.complete(system, &messages, &tools) {
+            let resp = match self.stream_sink {
+                Some(sink) => self.provider.complete_stream(system, &messages, &tools, &mut |t| sink(sid, t)),
+                None => self.provider.complete(system, &messages, &tools),
+            };
+            let resp = match resp {
                 Ok(r) => r,
                 Err(e) => return self.suspend(sid, format!("model error: {e:#}"), &entries),
             };
@@ -2417,7 +2425,7 @@ fn child_main<'r>(
     child: i64,
     seed: Seed,
 ) -> Result<Outcome> {
-    let mut runner = Runner { cfg, store, audit, provider, approver, host, gate, shutdown };
+    let mut runner = Runner { cfg, store, audit, provider, approver, host, gate, shutdown, stream_sink: None };
     std::thread::scope(|scope| {
         let ctx = Ctx::new(scope, seed);
         let outcome = runner.run_loop(child, &ctx);

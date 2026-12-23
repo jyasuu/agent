@@ -53,6 +53,25 @@ pub struct ModelResponse {
 /// Extension point: any model backend implements this.
 pub trait ModelProvider: Send + Sync {
     fn complete(&self, system: &str, messages: &[Message], tools: &[ToolSpec]) -> Result<ModelResponse>;
+
+    /// Streaming variant: `on_text` receives assistant text as it arrives.
+    /// The default falls back to `complete` and emits the whole text at
+    /// once; the HTTP providers override it with real SSE streaming.
+    fn complete_stream(
+        &self,
+        system: &str,
+        messages: &[Message],
+        tools: &[ToolSpec],
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ModelResponse> {
+        let resp = self.complete(system, messages, tools)?;
+        for b in &resp.content {
+            if let Block::Text { text } = b {
+                on_text(text);
+            }
+        }
+        Ok(resp)
+    }
 }
 
 /// Deterministic provider for tests: replays a fixed script and records what
@@ -212,6 +231,211 @@ fn post_json(url: &str, headers: &[(String, String)], body: &Value, tmp_dir: &Pa
     result
 }
 
+/// Streaming POST: reads Server-Sent Events line by line via curl -N and
+/// hands each `data:` payload (parsed JSON) to `on_event`. A `[DONE]`
+/// sentinel ends the stream. Non-SSE error bodies surface as an error.
+fn post_sse(
+    url: &str,
+    headers: &[(String, String)],
+    body: &Value,
+    tmp_dir: &Path,
+    secret: bool,
+    on_event: &mut dyn FnMut(&Value) -> Result<()>,
+) -> Result<()> {
+    use std::io::BufRead;
+    if secret && url.starts_with("http://") && !is_loopback(url) {
+        bail!("refusing to send an API key over unencrypted http to {url}; use https, or a server on this machine");
+    }
+    let req_path = unique_request_path(tmp_dir);
+    std::fs::write(&req_path, body.to_string())?;
+    crate::store::restrict_permissions(&req_path);
+    let mut config = format!("url = {}\nrequest = \"POST\"\n", curl_quote(url));
+    for (k, v) in headers {
+        config.push_str(&format!("header = {}\n", curl_quote(&format!("{k}: {v}"))));
+    }
+    config.push_str(&format!("header = {}\n", curl_quote("content-type: application/json")));
+    config.push_str(&format!("header = {}\n", curl_quote("accept: text/event-stream")));
+    config.push_str(&format!("data-binary = {}\n", curl_quote(&format!("@{}", req_path.display()))));
+    let result = (|| -> Result<()> {
+        let mut child = Command::new("curl")
+            .args(["-sS", "-N", "--max-time", "600", "-K", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("starting curl")?;
+        child.stdin.take().unwrap().write_all(config.as_bytes())?;
+        let stdout = child.stdout.take().unwrap();
+        let mut saw_event = false;
+        let mut raw_head = String::new();
+        for line in std::io::BufReader::new(stdout).lines() {
+            let line = line?;
+            let Some(data) = line.strip_prefix("data:") else {
+                if raw_head.len() < 200 && !line.trim().is_empty() {
+                    raw_head.push_str(&line);
+                }
+                continue;
+            };
+            let data = data.trim();
+            if data == "[DONE]" {
+                break;
+            }
+            if data.is_empty() {
+                continue;
+            }
+            saw_event = true;
+            let v: Value = serde_json::from_str(data)
+                .map_err(|_| anyhow!("stream event was not JSON: {}", &data[..data.len().min(200)]))?;
+            on_event(&v)?;
+        }
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            bail!("curl failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        if !saw_event {
+            bail!("model stream had no events: {}", raw_head.chars().take(200).collect::<String>());
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&req_path);
+    result
+}
+
+/// Accumulates an Anthropic Messages SSE stream into a ModelResponse.
+#[derive(Default)]
+struct AnthropicStream {
+    text: String,
+    tool: Option<(String, String, String)>, // id, name, partial json
+    content: Vec<Block>,
+    usage: Usage,
+}
+
+impl AnthropicStream {
+    fn apply(&mut self, v: &Value, on_text: &mut dyn FnMut(&str)) -> Result<()> {
+        match v["type"].as_str() {
+            Some("message_start") => {
+                self.usage.input_tokens = v["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0);
+            }
+            Some("content_block_start") => {
+                if v["content_block"]["type"] == "tool_use" {
+                    self.tool = Some((
+                        v["content_block"]["id"].as_str().unwrap_or("").into(),
+                        v["content_block"]["name"].as_str().unwrap_or("").into(),
+                        String::new(),
+                    ));
+                }
+            }
+            Some("content_block_delta") => match v["delta"]["type"].as_str() {
+                Some("text_delta") => {
+                    let t = v["delta"]["text"].as_str().unwrap_or("");
+                    self.text.push_str(t);
+                    on_text(t);
+                }
+                Some("input_json_delta") => {
+                    if let Some((_, _, json)) = &mut self.tool {
+                        json.push_str(v["delta"]["partial_json"].as_str().unwrap_or(""));
+                    }
+                }
+                _ => {}
+            },
+            Some("content_block_stop") => {
+                if let Some((id, name, json)) = self.tool.take() {
+                    let input = if json.trim().is_empty() {
+                        json!({})
+                    } else {
+                        serde_json::from_str(&json).unwrap_or_else(|_| json!({ "_unparsed": json }))
+                    };
+                    self.content.push(Block::ToolUse { id, name, input });
+                }
+            }
+            Some("message_delta") => {
+                self.usage.output_tokens = v["usage"]["output_tokens"].as_u64().unwrap_or(self.usage.output_tokens);
+            }
+            Some("error") => {
+                bail!("model API error: {}", v["error"]["message"].as_str().unwrap_or("unknown"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> ModelResponse {
+        if !self.text.is_empty() {
+            self.content.insert(0, Block::Text { text: self.text });
+        }
+        ModelResponse { content: self.content, usage: self.usage }
+    }
+}
+
+/// Accumulates an OpenAI chat-completions SSE stream into a ModelResponse.
+#[derive(Default)]
+struct OpenAiStream {
+    text: String,
+    tools: Vec<(String, String, String)>, // id, name, arguments, by index
+    usage: Usage,
+}
+
+impl OpenAiStream {
+    fn apply(&mut self, v: &Value, on_text: &mut dyn FnMut(&str)) -> Result<()> {
+        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+            bail!("model API error: {}", e["message"].as_str().unwrap_or("unknown"));
+        }
+        if !v["usage"].is_null() {
+            self.usage.input_tokens = v["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+            self.usage.output_tokens = v["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+        }
+        let delta = &v["choices"][0]["delta"];
+        if let Some(t) = delta["content"].as_str() {
+            if !t.is_empty() {
+                self.text.push_str(t);
+                on_text(t);
+            }
+        }
+        if let Some(calls) = delta["tool_calls"].as_array() {
+            for c in calls {
+                let idx = c["index"].as_u64().unwrap_or(0) as usize;
+                while self.tools.len() <= idx {
+                    self.tools.push((String::new(), String::new(), String::new()));
+                }
+                let slot = &mut self.tools[idx];
+                if let Some(id) = c["id"].as_str() {
+                    if !id.is_empty() {
+                        slot.0 = id.into();
+                    }
+                }
+                if let Some(name) = c["function"]["name"].as_str() {
+                    slot.1.push_str(name);
+                }
+                if let Some(args) = c["function"]["arguments"].as_str() {
+                    slot.2.push_str(args);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> ModelResponse {
+        let mut content = Vec::new();
+        if !self.text.is_empty() {
+            content.push(Block::Text { text: self.text });
+        }
+        for (id, name, args) in self.tools {
+            let id = if id.is_empty() {
+                format!("call_{}", GENERATED_IDS.fetch_add(1, Ordering::SeqCst))
+            } else {
+                id
+            };
+            let input = if args.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str(&args).unwrap_or_else(|_| json!({ "_unparsed": args }))
+            };
+            content.push(Block::ToolUse { id, name, input });
+        }
+        ModelResponse { content, usage: self.usage }
+    }
+}
+
 fn api_key(cfg: &ModelConfig, default_env: &str, required: bool) -> Result<Option<String>> {
     let name = cfg.api_key_env.clone().unwrap_or_else(|| default_env.to_string());
     if name.is_empty() {
@@ -352,6 +576,47 @@ impl ModelProvider for AnthropicProvider {
                 output_tokens: v["usage"]["output_tokens"].as_u64().unwrap_or(0),
             },
         })
+    }
+
+    fn complete_stream(
+        &self,
+        system: &str,
+        messages: &[Message],
+        tools: &[ToolSpec],
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ModelResponse> {
+        self.complete_stream_inner(system, messages, tools, on_text)
+    }
+}
+
+impl AnthropicProvider {
+    fn complete_stream_inner(
+        &self,
+        system: &str,
+        messages: &[Message],
+        tools: &[ToolSpec],
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ModelResponse> {
+        let mut body = json!({
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "system": system,
+            "messages": messages,
+            "stream": true,
+        });
+        if !tools.is_empty() {
+            body["tools"] = serde_json::to_value(tools)?;
+        }
+        let headers = merge_headers(
+            vec![
+                ("x-api-key".to_string(), self.key.clone()),
+                ("anthropic-version".to_string(), "2023-06-01".to_string()),
+            ],
+            &self.headers,
+        );
+        let mut acc = AnthropicStream::default();
+        post_sse(&self.url, &headers, &body, &self.tmp_dir, true, &mut |v| acc.apply(v, on_text))?;
+        Ok(acc.finish())
     }
 }
 
@@ -494,6 +759,31 @@ impl ModelProvider for OpenAiProvider {
         let v = post_json(&self.url, &headers, &body, &self.tmp_dir, self.key.is_some() || !self.headers.is_empty())?;
         openai_parse(&v)
     }
+
+    fn complete_stream(
+        &self,
+        system: &str,
+        messages: &[Message],
+        tools: &[ToolSpec],
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<ModelResponse> {
+        let mut body = openai_request(&self.model, self.max_tokens, &self.max_tokens_param, system, messages, tools);
+        body["stream"] = json!(true);
+        body["stream_options"] = json!({ "include_usage": true });
+        let base: Vec<(String, String)> =
+            self.key.iter().map(|k| ("Authorization".to_string(), format!("Bearer {k}"))).collect();
+        let headers = merge_headers(base, &self.headers);
+        let mut acc = OpenAiStream::default();
+        post_sse(
+            &self.url,
+            &headers,
+            &body,
+            &self.tmp_dir,
+            self.key.is_some() || !self.headers.is_empty(),
+            &mut |v| acc.apply(v, on_text),
+        )?;
+        Ok(acc.finish())
+    }
 }
 
 #[cfg(test)]
@@ -527,6 +817,50 @@ mod header_tests {
         assert_eq!(expand_env("Bearer ${AGENT_TEST_HEADER_KEY}").unwrap(), "Bearer s3cret");
         assert!(expand_env("${AGENT_TEST_HEADER_UNSET_XYZ}").is_err());
         assert!(expand_env("${UNTERMINATED").is_err());
+    }
+
+    #[test]
+    fn anthropic_stream_accumulates_text_tool_and_usage() {
+        let mut acc = AnthropicStream::default();
+        let mut seen = String::new();
+        let events = [
+            json!({"type":"message_start","message":{"usage":{"input_tokens":10}}}),
+            json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}),
+            json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}),
+            json!({"type":"content_block_start","content_block":{"type":"tool_use","id":"t1","name":"read"}}),
+            json!({"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}),
+            json!({"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"\"a\"}"}}),
+            json!({"type":"content_block_stop"}),
+            json!({"type":"message_delta","usage":{"output_tokens":7}}),
+        ];
+        for e in &events {
+            acc.apply(e, &mut |t| seen.push_str(t)).unwrap();
+        }
+        assert_eq!(seen, "hello");
+        let resp = acc.finish();
+        assert_eq!(resp.usage.input_tokens, 10);
+        assert_eq!(resp.usage.output_tokens, 7);
+        assert!(matches!(&resp.content[0], Block::Text { text } if text == "hello"));
+        assert!(matches!(&resp.content[1], Block::ToolUse { name, input, .. } if name == "read" && input["path"] == "a"));
+    }
+
+    #[test]
+    fn openai_stream_accumulates_text_tool_and_usage() {
+        let mut acc = OpenAiStream::default();
+        let mut seen = String::new();
+        let events = [
+            json!({"choices":[{"delta":{"content":"hi "}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"rea","arguments":"{\"p\":"}}]}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"d","arguments":"1}"}}]}}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4}}),
+        ];
+        for e in &events {
+            acc.apply(e, &mut |t| seen.push_str(t)).unwrap();
+        }
+        assert_eq!(seen, "hi ");
+        let resp = acc.finish();
+        assert_eq!(resp.usage.output_tokens, 4);
+        assert!(matches!(&resp.content[1], Block::ToolUse { id, name, input } if id == "c1" && name == "read" && input["p"] == 1));
     }
 
     #[test]

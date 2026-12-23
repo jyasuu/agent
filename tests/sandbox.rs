@@ -42,7 +42,7 @@ fn shell(env: &Env, workspace: &Path, command: &str) -> (String, bool) {
     let gate = Gate::new(workspace, &cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &cfg, store: &env.store, audit: &env.audit,
-        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None,
+        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     r.run_session(sid).unwrap();
     let res = results(env, sid);

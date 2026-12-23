@@ -73,7 +73,7 @@ pub fn run_with(env: &Env, sid: i64, p: &dyn ModelProvider, a: &ScriptedApprover
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &env.cfg, store: &env.store, audit: &env.audit,
-        provider: p, approver: a, host: &mut host, gate: &gate, shutdown,
+        provider: p, approver: a, host: &mut host, gate: &gate, shutdown, stream_sink: None,
     };
     r.run_session(sid)
 }

@@ -276,7 +276,7 @@ fn a_child_session_can_never_run_on_its_own() {
     let p = ScriptedProvider::new(vec![text("x")]);
     let a = no_approvals();
     let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &a,
-                         host: &mut host, gate: &gate, shutdown: None };
+                         host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
     let err = r.run_session(child).unwrap_err();
     assert!(format!("{err:#}").contains("only runs inside its parent"));
     assert!(p.seen.lock().unwrap().is_empty());

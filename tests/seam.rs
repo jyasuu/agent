@@ -77,7 +77,7 @@ fn run_existing(env: &Env, sid: i64, p: &ScriptedProvider, a: &ScriptedApprover)
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &env.cfg, store: &env.store, audit: &env.audit,
-        provider: p, approver: a, host: &mut host, gate: &gate, shutdown: None,
+        provider: p, approver: a, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     r.run_session(sid).unwrap()
 }

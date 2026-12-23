@@ -368,7 +368,7 @@ fn run_case(cfg: &Config, case: &Case, provider: &dyn ModelProvider, live: bool)
     let outcome = {
         let mut runner = Runner {
             cfg: &c, store: &store, audit: &audit, provider, approver: &approver,
-            host: &mut host, gate: &gate, shutdown: None,
+            host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
         };
         runner.run_session(sid)?
     };

@@ -351,7 +351,7 @@ fn a_hook_that_never_reads_its_events_cannot_stall_the_agent() {
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let a = no_approvals();
     let out = {
-        let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None };
+        let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
         r.run_session(sid).unwrap()
     };
     assert!(matches!(out, Outcome::Completed { .. }), "the session finished normally");

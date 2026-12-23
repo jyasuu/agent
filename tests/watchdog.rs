@@ -192,7 +192,7 @@ fn run_watchdog_with(env: &Env, p: &dyn ModelProvider, question: &str, keep_plug
     grants.extend(extra);
     let gate = Gate::new(&lean.workspace, &grants, &[env.home.clone()]);
     let approver = ScriptedApprover::new(vec![]);
-    let mut r = Runner { cfg: &lean, store: &env.store, audit: &env.audit, provider: p, approver: &approver, host: &mut host, gate: &gate, shutdown: None };
+    let mut r = Runner { cfg: &lean, store: &env.store, audit: &env.audit, provider: p, approver: &approver, host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
     (sid, r.run_session(sid))
 }
 
@@ -352,7 +352,7 @@ fn the_runner_refuses_extra_grants_for_the_watchdog_and_watchdog_tools_for_every
     let p = ScriptedProvider::new(vec![call("a", "notify", json!({ "subject": "s", "text": "t" })), call("b", "inspect", json!({})), say("done")]);
     let approver = ScriptedApprover::new(vec![]);
     let mut host = PluginHost::start_for(&env.cfg).unwrap();
-    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &approver, host: &mut host, gate: &gate, shutdown: None };
+    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &approver, host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
     assert!(matches!(r.run_session(sid).unwrap(), Outcome::Completed { .. }));
     for r in results(&env, sid) {
         assert_eq!(r["is_error"], true, "{r}");
@@ -497,7 +497,7 @@ fn a_dead_source_and_a_failing_plugin_show_up_as_findings() {
     let approver = ScriptedApprover::new(vec![]);
     let mut host = PluginHost::start_for(&env.cfg).unwrap();
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
-    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &approver, host: &mut host, gate: &gate, shutdown: None };
+    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: &p, approver: &approver, host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
     r.run_session(sid).unwrap();
     drop(r);
     drop(host);

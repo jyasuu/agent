@@ -399,7 +399,7 @@ fn drive(o: &Opened, sid: i64) -> Result<()> {
         approver: approver.as_ref(),
         host: &mut host,
         gate: &gate,
-        shutdown: None,
+        shutdown: None, stream_sink: None,
     };
     match runner.run_session(sid)? {
         Outcome::Completed { summary } => {
@@ -461,7 +461,7 @@ fn cmd_ask_watchdog(home: &Path, question: &str) -> Result<()> {
         approver: &approver,
         host: &mut host,
         gate: &gate,
-        shutdown: None,
+        shutdown: None, stream_sink: None,
     };
     match runner.run_session(sid)? {
         Outcome::Completed { summary } => {

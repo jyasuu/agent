@@ -323,7 +323,7 @@ impl Daemon {
                     approver: approver.as_ref(),
                     host: &mut host,
                     gate: &gate,
-                    shutdown: Some(&shutdown),
+                    shutdown: Some(&shutdown), stream_sink: None,
                 };
                 runner.run_session(sid)
             })();
@@ -409,7 +409,7 @@ impl Daemon {
                     approver: approver.as_ref(),
                     host: &mut host,
                     gate: &gate,
-                    shutdown: Some(&shutdown),
+                    shutdown: Some(&shutdown), stream_sink: None,
                 };
                 runner.run_session(rsid)
             })();
@@ -461,7 +461,7 @@ impl Daemon {
                     approver: approver.as_ref(),
                     host: &mut host,
                     gate: &gate,
-                    shutdown: Some(&shutdown),
+                    shutdown: Some(&shutdown), stream_sink: None,
                 };
                 runner.run_session(sid)
             })();

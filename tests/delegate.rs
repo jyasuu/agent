@@ -34,7 +34,7 @@ fn run_delegated(env: &Env, p: &dyn ModelProvider, owner: &Arc<ScriptedApprover>
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &env.cfg, store: &env.store, audit: &env.audit,
-        provider: p, approver: &approver, host: &mut host, gate: &gate, shutdown: None,
+        provider: p, approver: &approver, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     (sid, r.run_session(sid).unwrap())
 }
@@ -239,7 +239,7 @@ fn a_revoked_rule_stops_applying_on_the_very_next_request() {
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &env.cfg, store: &env.store, audit: &env.audit,
-        provider: &hooked, approver: &d, host: &mut host, gate: &gate, shutdown: None,
+        provider: &hooked, approver: &d, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     r.run_session(sid).unwrap();
     assert_eq!(asked(&o), 1, "only the call after the revoke reached the owner");
@@ -268,7 +268,7 @@ fn the_agent_cannot_read_or_write_the_rules_or_the_proposals() {
     let gate = Gate::new(&root, &env.cfg.grants, &[env.home.clone()]);
     let mut r = Runner {
         cfg: &env.cfg, store: &env.store, audit: &env.audit,
-        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None,
+        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     r.run_session(sid).unwrap();
     for res in results(&env, sid) {

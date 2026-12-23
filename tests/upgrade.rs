@@ -639,7 +639,7 @@ fn the_agent_cannot_write_the_registry_the_snapshots_or_the_active_pointer() {
     let gate = agent_core::gate::Gate::new(&root, &cfg.grants, &[env.home.clone()]);
     let mut r = agent_core::runner::Runner {
         cfg: &cfg, store: &env.store, audit: &env.audit,
-        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None,
+        provider: &p, approver: &a, host: &mut host, gate: &gate, shutdown: None, stream_sink: None,
     };
     r.run_session(sid).unwrap();
     for res in results(&env, sid) {

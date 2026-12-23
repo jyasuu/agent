@@ -251,7 +251,7 @@ fn the_runner_refuses_to_run_the_router_with_more_than_router_capabilities() {
     let gate = Gate::new(&env.ws, &env.cfg.grants, &[env.home.clone()]);
     let brain = Brain::new(|_, _| say("hi"));
     let ap = ScriptedApprover::new(vec![]);
-    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: brain.as_ref(), approver: &ap, host: &mut host, gate: &gate, shutdown: None };
+    let mut r = Runner { cfg: &env.cfg, store: &env.store, audit: &env.audit, provider: brain.as_ref(), approver: &ap, host: &mut host, gate: &gate, shutdown: None, stream_sink: None };
     let err = r.run_session(rsid).unwrap_err();
     assert!(format!("{err:#}").contains("fs:read"));
     assert!(brain.seen.lock().unwrap().is_empty(), "no model call is made before the check");
